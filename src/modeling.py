@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -27,7 +28,10 @@ from sklearn.model_selection import (
 )
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, MinMaxScaler, StandardScaler
+from statsmodels.tsa.arima.model import ARIMA
 from xgboost import XGBRegressor
+
+from src.features import engineer_features
 
 
 class LogReturnTargetRegressor(BaseEstimator, RegressorMixin):
@@ -444,48 +448,128 @@ def evaluate_model_suite(
 
 
 def build_next_month_feature_row(history_df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.Timestamp]:
-    """Construct the strictly causal feature vector for month (t+1) from history ending at month t.
+    """Construct strictly causal Track C features for month (t+1) using shared feature logic.
 
-    Requires at least 13 historical monthly OHLC records so 12-month moving averages
-    and lagged returns are completely populated without look-ahead.
+    Delegates directly to ``engineer_features()`` after appending an unpopulated
+    placeholder row for ``next_date``, guaranteeing exact parity between
+    training features and live inference features with zero formula drift.
     """
     req = {"Date", "Open", "High", "Low", "Close"}
     missing = req.difference(history_df.columns)
     if missing:
         raise ValueError(f"history_df missing required columns: {sorted(missing)}")
 
-    hist = history_df.sort_values("Date").reset_index(drop=True).copy()
+    hist = history_df[list(req)].sort_values("Date").reset_index(drop=True).copy()
     hist["Date"] = pd.to_datetime(hist["Date"])
     if len(hist) < 13:
         raise ValueError(f"At least 13 historical months required; got {len(hist)}.")
 
-    last_date = hist["Date"].iloc[-1]
-    next_date = last_date + pd.DateOffset(months=1)
-    hl_range = hist["High"] - hist["Low"]
-    ret_pct = hist["Close"].pct_change() * 100.0
-    month_num = int(next_date.month)
-
-    row = pd.DataFrame(
-        [
-            {
-                "Prev_Close": float(hist["Close"].iloc[-1]),
-                "Prev_Open": float(hist["Open"].iloc[-1]),
-                "Prev_High": float(hist["High"].iloc[-1]),
-                "Prev_Low": float(hist["Low"].iloc[-1]),
-                "Prev_HL_Range": float(hl_range.iloc[-1]),
-                "Close_Lag2": float(hist["Close"].iloc[-2]),
-                "Close_Lag3": float(hist["Close"].iloc[-3]),
-                "MA_3": float(hist["Close"].iloc[-3:].mean()),
-                "MA_6": float(hist["Close"].iloc[-6:].mean()),
-                "MA_12": float(hist["Close"].iloc[-12:].mean()),
-                "Volatility_3M": float(hist["Close"].iloc[-3:].std(ddof=1)),
-                "Prev_Return_Pct": float(ret_pct.iloc[-1]),
-                "Month_Sin": float(np.sin(2 * np.pi * month_num / 12.0)),
-                "Month_Cos": float(np.cos(2 * np.pi * month_num / 12.0)),
-            }
-        ]
+    next_date = hist["Date"].iloc[-1] + pd.DateOffset(months=1)
+    placeholder = pd.DataFrame(
+        [{"Date": next_date, "Open": np.nan, "High": np.nan, "Low": np.nan, "Close": np.nan}]
     )
-    return row, next_date
+    combined = pd.concat([hist, placeholder], ignore_index=True)
+    engineered = engineer_features(combined)
+    return engineered.iloc[[-1]].reset_index(drop=True), next_date
+
+
+def walk_forward_track_c_evaluation(
+    df: pd.DataFrame,
+    feature_cols: List[str],
+    train_ratio: float = 0.80,
+) -> Tuple[pd.DataFrame, pd.Series, Dict[str, np.ndarray]]:
+    """Run expanding-window walk-forward (rolling-origin) 1-month-ahead Track C evaluation.
+
+    At each step t in the held-out horizon, models are re-fitted strictly on
+    all observations < t and produce a single 1-month-ahead forecast for Close_t.
+    This puts ML models on an apples-to-apples footing with Rolling ARIMA(1,1,1)
+    and Naive Persistence.
+    """
+    clean_df = (
+        df[["Date", *feature_cols, "Close"]]
+        .sort_values("Date")
+        .dropna()
+        .reset_index(drop=True)
+    )
+    split_idx = int(len(clean_df) * train_ratio)
+    test_dates = clean_df["Date"].iloc[split_idx:].reset_index(drop=True)
+    y_true = clean_df["Close"].iloc[split_idx:].to_numpy(dtype=float)
+
+    full_close = df.sort_values("Date").set_index("Date")["Close"]
+
+    preds: Dict[str, List[float]] = {
+        "Naive_Persistence": list(clean_df["Prev_Close"].iloc[split_idx:].to_numpy(dtype=float)),
+        "WF_ARIMA(1,1,1)": [],
+        "WF_Return_Ridge(alpha=10)": [],
+        "WF_Return_Lasso(alpha=0.01)": [],
+        "WF_Return_XGBoost(50,d=2,lr=0.01)": [],
+        "WF_Level_XGBoost(200,d=4,lr=0.05)": [],
+    }
+
+    for idx in range(split_idx, len(clean_df)):
+        X_tr = clean_df[feature_cols].iloc[:idx]
+        y_tr = clean_df["Close"].iloc[:idx]
+        X_step = clean_df[feature_cols].iloc[idx : idx + 1]
+        dt = clean_df["Date"].iloc[idx]
+
+        hist_ar = full_close[full_close.index < dt].to_numpy(dtype=float)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            preds["WF_ARIMA(1,1,1)"].append(
+                float(ARIMA(hist_ar, order=(1, 1, 1)).fit().forecast(steps=1)[0])
+            )
+
+        m_ridge = LogReturnTargetRegressor(
+            estimator=make_scaled_pipeline(Ridge(alpha=10.0), "standard"),
+            anchor_col="Prev_Close",
+        ).fit(X_tr, y_tr)
+        preds["WF_Return_Ridge(alpha=10)"].append(float(m_ridge.predict(X_step)[0]))
+
+        m_lasso = LogReturnTargetRegressor(
+            estimator=make_scaled_pipeline(
+                Lasso(alpha=0.01, max_iter=50000, random_state=42), "standard"
+            ),
+            anchor_col="Prev_Close",
+        ).fit(X_tr, y_tr)
+        preds["WF_Return_Lasso(alpha=0.01)"].append(float(m_lasso.predict(X_step)[0]))
+
+        m_rxgb = LogReturnTargetRegressor(
+            estimator=XGBRegressor(
+                n_estimators=50,
+                max_depth=2,
+                learning_rate=0.01,
+                subsample=0.8,
+                colsample_bytree=0.8,
+                reg_lambda=5.0,
+                random_state=42,
+                n_jobs=1,
+            ),
+            anchor_col="Prev_Close",
+        ).fit(X_tr, y_tr)
+        preds["WF_Return_XGBoost(50,d=2,lr=0.01)"].append(float(m_rxgb.predict(X_step)[0]))
+
+        m_lxgb = XGBRegressor(
+            n_estimators=200, max_depth=4, learning_rate=0.05, random_state=42, n_jobs=1
+        ).fit(X_tr, y_tr)
+        preds["WF_Level_XGBoost(200,d=4,lr=0.05)"].append(float(m_lxgb.predict(X_step)[0]))
+
+    pred_arrays = {k: np.asarray(v, dtype=float) for k, v in preds.items()}
+    rows = []
+    for name, p_arr in pred_arrays.items():
+        n_feat = 1 if name == "Naive_Persistence" else (2 if "ARIMA" in name else len(feature_cols))
+        m = compute_regression_metrics(y_true, p_arr, n_feat)
+        rows.append(
+            {
+                "Model": name,
+                "WF_MAE": m["MAE"],
+                "WF_RMSE": m["RMSE"],
+                "WF_R2": m["R2"],
+                "WF_MAPE_Pct": m["MAPE_Pct"],
+            }
+        )
+
+    wf_df = pd.DataFrame(rows).sort_values("WF_RMSE", ascending=True).reset_index(drop=True)
+    return wf_df, test_dates, pred_arrays
 
 
 def forecast_next_month_close(

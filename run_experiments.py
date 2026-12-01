@@ -27,6 +27,7 @@ from src.modeling import (
     load_model_artifact,
     moving_block_bootstrap_ci,
     save_model_artifact,
+    walk_forward_track_c_evaluation,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
@@ -98,28 +99,22 @@ def main() -> None:
     res_b, models_b, preds_b = evaluate_model_suite(X_tr_b, X_te_b, y_tr_b, y_te_b)
     print(res_b.to_string(index=False))
 
-    # Track C: Genuine 1-Month-Ahead Causal Forecasting (Sorted strictly by CV_RMSE)
+    # Track C: Genuine 1-Month-Ahead Causal Forecasting (Fixed-Train CV Selection + Expanding Walk-Forward)
     print("\n=== TRACK C: GENUINE 1-MONTH-AHEAD CAUSAL FORECASTING (CV_RMSE-SELECTED) ===")
     X_tr_c, X_te_c, y_tr_c, y_te_c, d_tr_c, d_te_c = chronological_split(df, fsets["causal_lag_forecast"])
     res_c, models_c, preds_c = evaluate_model_suite(X_tr_c, X_te_c, y_tr_c, y_te_c, include_return_models=True)
     naive_m = compute_regression_metrics(y_te_c, X_te_c["Prev_Close"], 1)
 
-    full_close = df.set_index("Date")["Close"]
-    hist_arima = list(full_close[full_close.index < d_te_c.min()].values)
-    test_arima = full_close[full_close.index >= d_te_c.min()]
-    arima_preds = []
-    for obs in test_arima.values:
-        fit_ar = ARIMA(hist_arima, order=(1, 1, 1)).fit()
-        arima_preds.append(float(fit_ar.forecast(steps=1)[0]))
-        hist_arima.append(float(obs))
-    arima_m = compute_regression_metrics(test_arima.values, arima_preds, 2)
+    wf_df, _, _ = walk_forward_track_c_evaluation(df, fsets["causal_lag_forecast"], train_ratio=0.80)
 
     print("Naive Persistence (Close_{t-1} -> Close_t):", naive_m)
-    print("Rolling 1-Step ARIMA(1,1,1)              :", arima_m)
     print(res_c.to_string(index=False))
+    print("\n=== TRACK C: EXPANDING WALK-FORWARD (ROLLING-ORIGIN) EVALUATION ===")
+    print(wf_df.to_string(index=False))
     best_c_name = res_c.iloc[0]["Model"]
     ci_c = moving_block_bootstrap_ci(y_te_c, preds_c[best_c_name], block_size=3, n_boot=2000)
     print(f"CV-Selected Track C Forecaster: {best_c_name} | Block Bootstrap (b=3) 95% CI: {ci_c}")
+    print("NOTE: On held-out forecasting, Naive Persistence & Walk-Forward ARIMA(1,1,1) remain stronger benchmarks than ML models.")
 
     # Persist deployable artifacts for BOTH tasks clearly separated
     ohlc_path = save_model_artifact(

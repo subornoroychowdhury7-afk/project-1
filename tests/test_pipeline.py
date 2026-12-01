@@ -1,4 +1,4 @@
-"""Unit tests for data loading, non-leaky feature engineering, CV selection, and inference."""
+"""Unit tests for fail-fast validation, causal leakage checks, CV selection, and inference."""
 
 from __future__ import annotations
 
@@ -7,12 +7,14 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from sklearn.linear_model import Ridge
 
 from src.data_loader import load_yesbank_data
 from src.features import compute_vif, engineer_features, get_feature_sets
 from src.modeling import (
     LogReturnTargetRegressor,
+    build_next_month_feature_row,
     chronological_split,
     compute_regression_metrics,
     evaluate_model_suite,
@@ -21,6 +23,7 @@ from src.modeling import (
     make_scaled_pipeline,
     moving_block_bootstrap_ci,
     save_model_artifact,
+    walk_forward_track_c_evaluation,
 )
 
 DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "data_YesBank_StockPrices.csv"
@@ -29,33 +32,95 @@ DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "data_YesBank_Stoc
 class TestYesBankPipeline(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.df_raw, cls.audit = load_yesbank_data(DATA_PATH)
+        cls.df_raw, cls.audit = load_yesbank_data(DATA_PATH, strict=True)
         cls.df = engineer_features(cls.df_raw)
         cls.fsets = get_feature_sets()
 
-    def test_data_integrity_and_continuity(self) -> None:
+    def test_data_integrity_and_fail_fast_validation(self) -> None:
         self.assertEqual(self.audit["clean_shape"], (185, 5))
         self.assertEqual(sum(self.audit["null_counts"].values()), 0)
-        self.assertEqual(self.audit["duplicate_rows"], 0)
-        self.assertEqual(self.audit["duplicate_dates"], 0)
         self.assertEqual(self.audit["ohlc_violations"], 0)
-        self.assertEqual(self.audit["missing_month_gaps"], 0)
         self.assertTrue(self.df_raw["Date"].is_monotonic_increasing)
 
-    def test_causal_features_have_no_target_leakage(self) -> None:
+        # Verify strict=True raises ValueError on corrupted CSVs
+        base_csv = pd.read_csv(DATA_PATH)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+
+            # 1. Missing/Null value
+            df_null = base_csv.copy()
+            df_null.loc[5, "Close"] = np.nan
+            p_null = tmp / "null.csv"
+            df_null.to_csv(p_null, index=False)
+            with self.assertRaises(ValueError):
+                load_yesbank_data(p_null, strict=True)
+
+            # 2. Duplicate date
+            df_dup = pd.concat([base_csv.iloc[:5], base_csv.iloc[[4]]], ignore_index=True)
+            p_dup = tmp / "dup.csv"
+            df_dup.to_csv(p_dup, index=False)
+            with self.assertRaises(ValueError):
+                load_yesbank_data(p_dup, strict=True)
+
+            # 3. OHLC consistency violation (Low > High)
+            df_ohlc = base_csv.copy()
+            df_ohlc.loc[10, "Low"] = df_ohlc.loc[10, "High"] + 5.0
+            p_ohlc = tmp / "ohlc.csv"
+            df_ohlc.to_csv(p_ohlc, index=False)
+            with self.assertRaises(ValueError):
+                load_yesbank_data(p_ohlc, strict=True)
+
+            # 4. Missing month interval
+            df_gap = base_csv.drop(index=12).reset_index(drop=True)
+            p_gap = tmp / "gap.csv"
+            df_gap.to_csv(p_gap, index=False)
+            with self.assertRaises(ValueError):
+                load_yesbank_data(p_gap, strict=True)
+
+    def test_causal_features_at_and_after_mutation_plus_inference_parity(self) -> None:
+        causal_cols = self.fsets["causal_lag_forecast"]
+
+        # Mutate row 180 completely: causal features AT row 180 must be 100% unchanged!
+        pert_180 = self.df_raw.copy()
+        pert_180.loc[180, ["Open", "High", "Low", "Close"]] = 9999.0
+        eng_180 = engineer_features(pert_180)
         np.testing.assert_allclose(
-            self.df["Prev_Close"].iloc[1:].to_numpy(),
-            self.df["Close"].iloc[:-1].to_numpy(),
+            self.df.loc[180, causal_cols].to_numpy(dtype=float),
+            eng_180.loc[180, causal_cols].to_numpy(dtype=float),
         )
-        perturbed = self.df_raw.copy()
-        perturbed.loc[180:, "Close"] = 9999.0
-        eng_perturbed = engineer_features(perturbed)
+        # Forward causality: AT row 181, Prev_Close must reflect row 180's mutation (9999.0),
+        # while Close_Lag2 at row 181 remains row 179's original close!
+        self.assertEqual(float(eng_180.loc[181, "Prev_Close"]), 9999.0)
+        self.assertEqual(float(eng_180.loc[181, "Close_Lag2"]), float(self.df_raw.loc[179, "Close"]))
+
+        # Mutate final row 184: causal features at AND up to 184 remain invariant
+        pert_184 = self.df_raw.copy()
+        pert_184.loc[184, ["Open", "High", "Low", "Close"]] = 8888.0
+        eng_184 = engineer_features(pert_184)
         np.testing.assert_allclose(
-            self.df["MA_3"].iloc[5:180].to_numpy(),
-            eng_perturbed["MA_3"].iloc[5:180].to_numpy(),
+            self.df.loc[180:184, causal_cols].to_numpy(dtype=float),
+            eng_184.loc[180:184, causal_cols].to_numpy(dtype=float),
         )
 
-    def test_decollinearized_vif_below_threshold(self) -> None:
+        # Training-inference parity: build_next_month_feature_row(df_raw.iloc[:k]) == engineer_features(df_raw).iloc[k]
+        for k in (180, 181, 184):
+            inf_row, next_dt = build_next_month_feature_row(self.df_raw.iloc[:k])
+            self.assertEqual(next_dt, self.df_raw.loc[k, "Date"])
+            np.testing.assert_allclose(
+                inf_row[causal_cols].to_numpy(dtype=float).ravel(),
+                self.df.loc[k, causal_cols].to_numpy(dtype=float),
+                rtol=1e-12,
+                atol=1e-12,
+            )
+
+    def test_volatility_definitions_and_vif(self) -> None:
+        # Verify Return_Volatility_3M is std of prior 3 monthly returns, not price levels
+        idx = 50
+        expected_ret_vol = float(self.df["Monthly_Return_Pct"].iloc[idx - 3 : idx].std(ddof=1))
+        expected_lvl_std = float(self.df["Close"].iloc[idx - 3 : idx].std(ddof=1))
+        self.assertAlmostEqual(float(self.df.loc[idx, "Return_Volatility_3M"]), expected_ret_vol, places=10)
+        self.assertAlmostEqual(float(self.df.loc[idx, "Close_Level_Std_3M"]), expected_lvl_std, places=10)
+
         vif_decol = compute_vif(self.df, self.fsets["ohlc_decollinearized"])
         self.assertLess(vif_decol["VIF"].max(), 5.0)
 
@@ -67,7 +132,6 @@ class TestYesBankPipeline(unittest.TestCase):
         self.assertLess(d_tr.max(), d_te.min())
 
         summary, models, _ = evaluate_model_suite(X_tr, X_te, y_tr, y_te, fast=True)
-        # Ensure ranking is strictly ascending by CV_RMSE (never Test_RMSE)
         self.assertTrue(summary["CV_RMSE"].is_monotonic_increasing)
         self.assertTrue(bool(summary.iloc[0]["Selected_By_CV"]))
         self.assertEqual(summary.iloc[0]["Model"], "Ridge_LogLog_Tuned")
@@ -75,7 +139,7 @@ class TestYesBankPipeline(unittest.TestCase):
         ci = moving_block_bootstrap_ci(y_te, models["Ridge_LogLog_Tuned"].predict(X_te), block_size=3, n_boot=300)
         self.assertLess(ci["RMSE_95_CI"][0], ci["RMSE_95_CI"][1])
 
-    def test_track_c_forecast_pipeline_and_artifact_roundtrip(self) -> None:
+    def test_track_c_forecast_and_walk_forward_consistency(self) -> None:
         X_tr, X_te, y_tr, y_te, _, _ = chronological_split(
             self.df, self.fsets["causal_lag_forecast"], train_ratio=0.80
         )
@@ -98,6 +162,12 @@ class TestYesBankPipeline(unittest.TestCase):
             out = forecast_next_month_close(loaded, self.df_raw.iloc[:-1])
             self.assertEqual(out["forecast_month"], "Nov-2020")
             self.assertGreater(out["predicted_close"], 0.0)
+
+        wf_df, wf_dates, _ = walk_forward_track_c_evaluation(
+            self.df, self.fsets["causal_lag_forecast"], train_ratio=0.80
+        )
+        self.assertEqual(len(wf_dates), len(X_te))
+        self.assertIn("Naive_Persistence", set(wf_df["Model"]))
 
 
 if __name__ == "__main__":

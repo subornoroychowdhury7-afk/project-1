@@ -10,10 +10,11 @@ from statsmodels.stats.outliers_influence import variance_inflation_factor
 
 
 def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Create non-leaky domain, lag, moving-average, and calendar features.
+    """Create non-leaky domain, lag, moving-average, return-volatility, and calendar features.
 
-    All lag and rolling indicators are strictly shifted by at least 1 month
-    so that the target ``Close`` of month *t* never leaks into any predictor.
+    All lag, rolling-level, and return-volatility indicators are strictly shifted
+    by at least 1 month so that month *t*'s values never leak into predictors
+    constructed before month *t* completes.
     """
     required = {"Date", "Open", "High", "Low", "Close"}
     missing = required.difference(df.columns)
@@ -22,7 +23,7 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
 
     out = df.sort_values("Date").reset_index(drop=True).copy()
 
-    # Intra-month OHLC structural features (purely from Open_t, High_t, Low_t)
+    # Intra-month OHLC structural features (contemporaneous; known only at month end)
     out["HL_Range"] = out["High"] - out["Low"]
     out["HL_Pct_Range"] = (out["High"] - out["Low"]) / out["Low"].replace(0, np.nan)
     out["Mid_Price"] = (out["High"] + out["Low"]) / 2.0
@@ -34,8 +35,8 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
         0.5,
     )
 
-    # Exploratory target-derived metrics (ONLY for EDA visualization, NOT as model inputs)
-    out["Monthly_Return_Pct"] = out["Close"].pct_change() * 100.0
+    # Exploratory target-derived metrics (for EDA visualization & causal lagged return stats)
+    out["Monthly_Return_Pct"] = out["Close"].pct_change(fill_method=None) * 100.0
     out["OC_Change"] = out["Close"] - out["Open"]
     out["OC_Return_Pct"] = ((out["Close"] - out["Open"]) / out["Open"]) * 100.0
 
@@ -45,15 +46,20 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     out["Prev_High"] = out["High"].shift(1)
     out["Prev_Low"] = out["Low"].shift(1)
     out["Prev_HL_Range"] = out["HL_Range"].shift(1)
+    out["Prev_HL_Pct_Range"] = out["HL_Pct_Range"].shift(1)
     out["Prev_Return_Pct"] = out["Monthly_Return_Pct"].shift(1)
     out["Close_Lag2"] = out["Close"].shift(2)
     out["Close_Lag3"] = out["Close"].shift(3)
 
-    # Trailing moving averages & volatility (strictly prior months)
+    # Trailing moving averages, price-level dispersion, and true return volatility
+    # All strictly prior months (shifted by 1)
     out["MA_3"] = out["Close"].shift(1).rolling(window=3).mean()
     out["MA_6"] = out["Close"].shift(1).rolling(window=6).mean()
     out["MA_12"] = out["Close"].shift(1).rolling(window=12).mean()
-    out["Volatility_3M"] = out["Close"].shift(1).rolling(window=3).std()
+    out["Close_Level_Std_3M"] = out["Close"].shift(1).rolling(window=3).std()
+    out["Return_Volatility_3M"] = (
+        out["Monthly_Return_Pct"].shift(1).rolling(window=3).std()
+    )
     out["Open_Gap"] = out["Open"] - out["Prev_Close"]
 
     # Calendar & cyclical encoding
@@ -63,8 +69,7 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     out["Month_Sin"] = np.sin(2 * np.pi * out["Month_Num"] / 12.0)
     out["Month_Cos"] = np.cos(2 * np.pi * out["Month_Num"] / 12.0)
 
-    # Market regime label for EDA and crisis impact analysis
-    # Sep 2018 marks RBI refusal of Rana Kapoor's extension & fraud disclosure
+    # Market regime label for EDA and crisis-regime comparisons
     out["Regime"] = np.where(
         out["Date"] < pd.Timestamp("2018-09-01"),
         "Pre-Crisis (Jul 2005 - Aug 2018)",
@@ -81,7 +86,6 @@ def compute_vif(df: pd.DataFrame, feature_cols: List[str]) -> pd.DataFrame:
     if subset.empty:
         raise ValueError("No complete rows available for VIF calculation.")
 
-    # Add constant column as required by statsmodels VIF definition
     x_with_const = subset.copy()
     x_with_const.insert(0, "_const_", 1.0)
 
@@ -101,7 +105,7 @@ def compute_vif(df: pd.DataFrame, feature_cols: List[str]) -> pd.DataFrame:
 
 
 def get_feature_sets() -> Dict[str, List[str]]:
-    """Return curated, non-leaky feature sets for modeling experiments."""
+    """Return curated feature sets distinguishing contemporaneous estimation vs causal forecasting."""
     return {
         "ohlc_base": ["Open", "High", "Low"],
         "ohlc_decollinearized": [
@@ -109,7 +113,7 @@ def get_feature_sets() -> Dict[str, List[str]]:
             "HL_Range",
             "Open_Position",
             "Open_Gap",
-            "Volatility_3M",
+            "Return_Volatility_3M",
         ],
         "ohlc_engineered": [
             "Open",
@@ -121,7 +125,8 @@ def get_feature_sets() -> Dict[str, List[str]]:
             "Prev_Close",
             "MA_3",
             "Open_Gap",
-            "Volatility_3M",
+            "Close_Level_Std_3M",
+            "Return_Volatility_3M",
         ],
         "causal_lag_forecast": [
             "Prev_Close",
@@ -134,7 +139,8 @@ def get_feature_sets() -> Dict[str, List[str]]:
             "MA_3",
             "MA_6",
             "MA_12",
-            "Volatility_3M",
+            "Close_Level_Std_3M",
+            "Return_Volatility_3M",
             "Prev_Return_Pct",
             "Month_Sin",
             "Month_Cos",

@@ -48,11 +48,11 @@ Following the project architecture, the workflow progresses through six discipli
 1. **Exploratory Data Analysis (UBM Rule - Univariate, Bivariate, Multivariate):** Twenty visualizations covering monthly candlestick structure, 3M/6M/12M moving averages, underwater drawdowns, ACF/PACF correlograms, return distributions, crisis regime shifts, `Close(n)` vs `Open(n+1)` continuity, correlation heatmaps, pair plots, and Variance Inflation Factor (VIF) multicollinearity diagnostics.
 2. **Data Clean-up & Integrity Audit:** Programmatic verification confirming **0 missing values**, **0 duplicate rows/dates**, **0 non-positive prices**, **0 OHLC boundary violations**, and **0 missing monthly intervals**, while documenting minor data-dictionary typos in the reference brief.
 3. **Time-Series-Aware Hypothesis Testing:** (H1) continuity between prior `Close(n)` and next `Open(n+1)` ($r = 0.99995, p < 10^{-100}$); (H2) Newey-West HAC autocorrelation-robust tests (`p = 0.0118` returns; `p = 7.97e-8` log relative volatility) plus exploratory Mann-Whitney U checks showing post-Sep 2018 regime shifts; and (H3) raw `Close` non-stationarity (ADF $p = 0.3291$) resolved by log-differencing (ADF $p = 1.29 \\times 10^{-21}$).
-4. **Feature Engineering & Pre-processing:** Strictly causal lag/rolling indicators (`Prev_Close`, `MA_3`, `MA_6`, `MA_12`, `Volatility_3M`), decollinearized OHLC transforms reducing max VIF from **81.93** to **2.14**, chronological **80/20 splitting** (`Jul-05 to Oct-17` train vs `Nov-17 to Nov-20` test), and leakage-free `StandardScaler` + `log1p` target conditioning.
+4. **Feature Engineering & Pre-processing:** Strictly causal lag/rolling indicators (`Prev_Close`, `MA_3`, `MA_6`, `MA_12`, `Close_Level_Std_3M`, `Return_Volatility_3M`), decollinearized OHLC transforms reducing max VIF from **81.93** to **1.79**, chronological **80/20 splitting** (`Jul-05 to Oct-17` train vs `Nov-17 to Nov-20` test), and leakage-free `StandardScaler` + `log1p` target conditioning.
 5. **CV-Selected Multi-Track Modeling:** Strict **`TimeSeriesSplit(5)` `CV_RMSE`** model selection inside `X_train` (zero test peeking!) explicitly separating **Track A/B Contemporaneous Estimation** (`Open_t, High_t, Low_t -> Close_t`) from **Track C Genuine 1-Month-Ahead Causal Forecasting** (`t-1..t-12 -> Close_t` before month $t$ begins).
 6. **Explainability, Block Bootstrap & Deployment Readiness:** SHAP and standardized-coefficient interpretability, **Moving Block Bootstrap (`b=3`) 95% CIs**, and `joblib` persistence for **both** Track A estimation and Track C forecasting (`forecast_next_month_close`), verified on held-out test examples.
 
-**Headline Results:** Selected strictly by `TimeSeriesSplit` `CV_RMSE`, **`Ridge_LogLog_Tuned`** (`CV_RMSE = 5.23`) wins Track A estimation with **Test RMSE = INR 15.86**, **MAE = INR 9.59**, **$R^2 = 0.9847$**, and **MAPE = 8.42%** (Moving Block Bootstrap 95% CI: `[5.54%, 12.11%]`). On Track C genuine 1-month-ahead forecasting, predicting stationary log-returns resolves tree non-stationarity in CV: **`Return_XGBoost_Tuned`** wins strict `CV_RMSE` (**11.90**, beating Naive Persistence **12.04** and Lasso **12.38**) and delivers **Test RMSE = INR 41.09** ($R^2 = 0.8941$, **MAPE = 24.14%**), while post-hoc comparison with Rolling `ARIMA(1,1,1)` (**INR 39.12**) confirms exogenous governance shocks require external news/regulatory triggers.
+**Headline Results & Honest Benchmarking:** Selected strictly by `TimeSeriesSplit` `CV_RMSE`, **`Ridge_LogLog_Tuned`** (`CV_RMSE = 5.23`) wins Track A *contemporaneous intra-month estimation* (`Test RMSE = INR 15.86`, `MAE = INR 9.59`, $R^2 = 0.9847$, `MAPE = 8.42%`; Block Bootstrap 95% CI: `[5.54%, 12.11%]`). **Critically, Track A uses same-month `[High_t, Low_t]` and CANNOT predict next month ahead-of-time.** On **Track C genuine 1-month-ahead forecasting**, predicting stationary log-returns fixes tree CV behavior (**`Return_XGBoost_Tuned`** `CV_RMSE = 11.87`, held-out `Test RMSE = INR 41.35`, $R^2 = 0.8927$), yet **held-out Naïve Persistence (`INR 39.35`, MAE `24.24`, MAPE `23.03%`) and Walk-Forward `ARIMA(1,1,1)` (`INR 39.12`) outperform ML**, confirming that exogenous governance shocks limit pure price-lag forecasting in this **research prototype** (dataset: `data_YesBank_StockPrices.csv`, Jul 2005–Nov 2020).
 """))
 
     cells.append(md("""
@@ -63,13 +63,15 @@ https://github.com/subornoroychowdhury7-afk/project-1
     cells.append(md("""
 # **Problem Statement**
 
-Yes Bank has been in the spotlight since 2018 due to the fraud and governance crisis involving co-founder Rana Kapoor, triggering severe structural volatility and valuation erosion. Using monthly OHLC stock price data (`Date`, `Open`, `High`, `Low`, `Close`) from July 2005 to November 2020, the objective is to build, validate, tune, and explain machine learning regression models capable of accurately predicting Yes Bank's monthly closing price, while rigorously assessing whether historical price-based models can handle sudden corporate-governance regime shocks.
+Yes Bank has been in the spotlight since 2018 due to the fraud and governance crisis involving co-founder Rana Kapoor, triggering severe structural volatility and valuation erosion. Using monthly OHLC stock price data (`Date`, `Open`, `High`, `Low`, `Close`) from July 2005 to November 2020, the objective is to build, validate, tune, and explain machine learning models for Yes Bank's monthly closing price while strictly separating **intra-month OHLC estimation** from **genuine 1-month-ahead forecasting**.
+
+> **Dataset Provenance & Research Prototype Disclaimer:** `data/data_YesBank_StockPrices.csv` contains 185 historical monthly NSE Yes Bank OHLC observations (`Jul-2005` to `Nov-2020`) provided with the project brief. All experiments and models here constitute a **research prototype** for evaluation and benchmarking—**not** a live production trading or financial advisory service.
 
 #### **Define Your Business Objective?**
 
-1. **Accurate Closing Price Estimation & Fair-Value Benchmarking:** Provide institutional risk desks, portfolio managers, and retail analysts with a calibrated, low-error regression model (`R2 > 0.98`, low MAPE across price scales) to estimate monthly closing prices from intra-month trading bounds and historical momentum.
-2. **Regime & Tail-Risk Awareness:** Quantify how the September 2018 Rana Kapoor crisis and March 2020 RBI moratorium altered return distributions and relative volatility, establishing why pure price-lag time-series models must be paired with governance/event-risk alerts.
-3. **Production & MLOps Reliability:** Deliver leakage-free, modular, reproducible pipelines saved as deployable artifacts with clear model explainability (SHAP & coefficient attribution).
+1. **Contemporaneous Fair-Value Benchmarking (Tracks A/B — Estimation Only):** Quantify how intra-month `[Open_t, High_t, Low_t]` bounds map to `Close_t` across multi-scale regimes (`R² = 0.9847`, `MAPE = 8.42%`), clearly noting that `High_t` and `Low_t` are unavailable ahead of month-end.
+2. **Genuine Ahead-of-Month Forecasting & Benchmark Honesty (Track C):** Test via both CV and expanding-window walk-forward evaluation whether strictly causal historical ML models outperform Naïve Persistence (`Close_{t-1}`) and Rolling `ARIMA(1,1,1)` during structural governance shocks.
+3. **Engineering & MLOps Rigor:** Deliver fail-fast validation, zero-leakage feature pipelines (`Return_Volatility_3M` vs `Close_Level_Std_3M`), `CV_RMSE` model selection, and automated unit tests.
 """))
 
     cells.append(md("""
@@ -145,6 +147,7 @@ from src.modeling import (
     load_model_artifact,
     moving_block_bootstrap_ci,
     save_model_artifact,
+    walk_forward_track_c_evaluation,
 )
 from src.visualization import (
     plot_actual_vs_predicted,
@@ -170,13 +173,13 @@ print("All libraries and modular src/ utilities imported successfully.")
 
     cells.append(md("### Dataset Loading"))
     cells.append(code("""
-# Load dataset via modular data loader with schema & OHLC integrity validation
+# Load dataset via fail-fast strict loader (raises ValueError on nulls, duplicates, OHLC violations, or gaps)
 DATA_PATH = Path("data/data_YesBank_StockPrices.csv")
 try:
-    df_raw, data_audit = load_yesbank_data(DATA_PATH)
-    print("Dataset loaded and validated successfully.")
+    df_raw, data_audit = load_yesbank_data(DATA_PATH, strict=True)
+    print("Dataset loaded and passed strict fail-fast validation.")
 except Exception as exc:
-    logging.error("Data loading failed: %s", exc)
+    logging.error("Data loading/validation failed: %s", exc)
     raise
 """))
 
@@ -273,18 +276,18 @@ display(unique_summary)
     cells.append(md("## 3. ***Data Wrangling***"))
     cells.append(md("### Data Wrangling Code"))
     cells.append(code("""
-# Engineer strictly causal, non-leaky domain, lag, volatility, and regime features
+# Engineer strictly causal, non-leaky domain, lag, return-volatility, and regime features
 df = engineer_features(df_raw)
 print(f"Engineered dataset shape: {df.shape}")
-display(df[["Date", "Open", "High", "Low", "Close", "HL_Range", "Mid_Price", "Prev_Close", "MA_3", "Open_Gap", "Monthly_Return_Pct", "Regime"]].head(10))
+display(df[["Date", "Open", "High", "Low", "Close", "HL_Range", "Mid_Price", "Prev_Close", "MA_3", "Close_Level_Std_3M", "Return_Volatility_3M", "Monthly_Return_Pct", "Regime"]].head(10))
 """))
 
     cells.append(md("""
 ### What all manipulations have you done and insights you found?
 1. **Chronological Parsing & Sorting:** Converted `Jul-05` string dates to `datetime64` (`%b-%y`) and verified strict monotonic monthly ordering with zero gaps.
-2. **Intra-Month Structural Features (Zero Target Leakage):** Computed `HL_Range` (`High - Low`), `HL_Pct_Range` (`(High - Low)/Low`), `Mid_Price` (`(High + Low)/2`), `Open_High_Diff`, `Open_Low_Diff`, and `Open_Position` (`(Open - Low)/HL_Range`). None of these use `Close_t`.
-3. **Strictly Causal Lag & Rolling Indicators:** Shifted all historical `Close` features by at least 1 month (`Prev_Close`, `Close_Lag2`, `Close_Lag3`, `MA_3`, `MA_6`, `MA_12`, `Volatility_3M`, `Prev_Return_Pct`, `Open_Gap = Open_t - Close_{t-1}`) so zero future or target information leaks into predictors.
-4. **Regime Labeling:** Marked **September 2018** (`2018-09-01`) as the structural break separating the **Pre-Crisis** growth era (`158` months) from the **Post-Crisis** governance shock era (`27` months).
+2. **Intra-Month Structural Features (Contemporaneous Only):** Computed `HL_Range` (`High - Low`), `HL_Pct_Range` (`(High - Low)/Low`), `Mid_Price` (`(High + Low)/2`), `Open_High_Diff`, `Open_Low_Diff`, and `Open_Position` (`(Open - Low)/HL_Range`).
+3. **Strictly Causal Lag & Volatility Indicators:** Shifted all historical features by at least 1 month (`Prev_Close`, `Close_Lag2`, `Close_Lag3`, `MA_3`, `MA_6`, `MA_12`, `Prev_Return_Pct`, `Open_Gap = Open_t - Close_{t-1}`), and cleanly separated **`Close_Level_Std_3M`** (trailing 3-month std of closing price levels in INR) from **`Return_Volatility_3M`** (true trailing 3-month std of historical monthly percentage returns in %).
+4. **Regime Labeling:** Marked **September 2018** (`2018-09-01`) as the structural break separating the **Pre-Crisis** era (`158` months) from the **Post-Crisis** era (`27` months).
 """))
 
     # ------------------------------------------------------------------
@@ -587,27 +590,32 @@ Yes. Prevents overfitting to spurious calendar-month patterns; cyclical `Month_S
 """))
 
     # Chart 12
-    cells.append(md("#### Chart - 12: Intra-Month Volatility (`HL_Range`) vs Trailing 3-Month Volatility"))
+    cells.append(md("#### Chart - 12: Intra-Month Range (`HL_Range`) vs Price-Level Dispersion (`Close_Level_Std_3M`) & Return Volatility (`Return_Volatility_3M`)"))
     cells.append(code("""
 fig, ax1 = plt.subplots(figsize=(14, 4.8))
 ax1.plot(df["Date"], df["HL_Range"], color="#d95f02", lw=1.8, label="Intra-Month High-Low Range (INR)")
-ax1.plot(df["Date"], df["Volatility_3M"], color="#7570b3", lw=1.8, linestyle="--", label="Trailing 3M Close Std Dev (INR)")
-ax1.axvline(pd.Timestamp("2018-09-01"), color="#b2182b", linestyle=":", lw=1.5, label="Sep 2018 Fraud Disclosure")
-ax1.set_title("Chart 12: Volatility Clustering — Intra-Month Range & Trailing 3M Std Dev")
+ax1.plot(df["Date"], df["Close_Level_Std_3M"], color="#7570b3", lw=1.8, linestyle="--", label="Trailing 3M Close Level Std Dev (INR)")
+ax1.set_ylabel("INR Dispersion / Range")
+ax2 = ax1.twinx()
+ax2.plot(df["Date"], df["Return_Volatility_3M"], color="#1b9e77", lw=1.6, linestyle=":", label="Trailing 3M Return Volatility (% std)")
+ax2.set_ylabel("Return Volatility (%)", color="#1b9e77")
+ax1.axvline(pd.Timestamp("2018-09-01"), color="#b2182b", linestyle="--", lw=1.4, label="Sep 2018 Crisis Onset")
+ax1.set_title("Chart 12: Price-Level Dispersion vs True Historical Return Volatility (3M)")
 ax1.set_xlabel("Date")
-ax1.set_ylabel("Volatility (INR)")
-ax1.legend(loc="upper left")
+l1, lb1 = ax1.get_legend_handles_labels()
+l2, lb2 = ax2.get_legend_handles_labels()
+ax1.legend(l1 + l2, lb1 + lb2, loc="upper left")
 fig.tight_layout()
 fig.savefig(FIG_DIR / "12_volatility_clustering.png", bbox_inches="tight")
 plt.show()
 """))
     cells.append(md("""
 ##### 1. Why did you pick the specific chart?
-Visualizes how price uncertainty evolves chronologically and verifies whether trailing 3-month volatility tracks intra-month trading turbulence.
+Contrasts absolute rupee dispersion (`Close_Level_Std_3M` & `HL_Range`) against scale-free financial return volatility (`Return_Volatility_3M`).
 ##### 2. What is/are the insight(s) found from the chart?
-- Volatility spikes sharply during **2013**, **2016–2017** (high absolute price base), and peaks violently at **INR 183.85** in **Sep 2018** before remaining elevated relative to price through 2020.
+- Absolute INR dispersion peaked around 2018 when the share price was ₹300–400, whereas **true return volatility (`Return_Volatility_3M`) surged sharply during 2019–2020 (>35% monthly return std)** even as the share price fell below ₹50.
 ##### 3. Will the gained insights help creating a positive business impact?
-Yes. Trailing volatility (`Volatility_3M`) acts as a leading uncertainty indicator for dynamic confidence intervals around point predictions.
+Yes. Separating `Return_Volatility_3M` from `Close_Level_Std_3M` prevents confusing high share price with high percentage risk.
 """))
 
     # Chart 13
@@ -646,7 +654,7 @@ Yes. Confirms `Mid_Price` as a single low-VIF summary feature (`VIF = 1.86`) tha
     # Chart 14
     cells.append(md("#### Chart - 14 - Correlation Heatmap (Multivariate)"))
     cells.append(code("""
-corr_cols = ["Open", "High", "Low", "Close", "Mid_Price", "HL_Range", "Open_Position", "Prev_Close", "MA_3", "Open_Gap", "Volatility_3M"]
+corr_cols = ["Open", "High", "Low", "Close", "Mid_Price", "HL_Range", "Open_Position", "Prev_Close", "MA_3", "Open_Gap", "Close_Level_Std_3M", "Return_Volatility_3M"]
 corr_mat = df[corr_cols].corr()
 
 fig, ax = plt.subplots(figsize=(11, 8.5))
@@ -709,7 +717,7 @@ axes[0].legend()
 sns.barplot(data=vif_decol, x="VIF", y="Feature", palette="Greens_r", ax=axes[1])
 axes[1].axvline(10, color="black", linestyle="--", label="VIF = 10 Threshold")
 axes[1].set_xlim(0, 12)
-axes[1].set_title("Decollinearized Features (All VIF < 2.15)")
+axes[1].set_title("Decollinearized Features (All VIF < 1.80)")
 axes[1].legend()
 fig.tight_layout()
 fig.savefig(FIG_DIR / "16_vif_multicollinearity.png", bbox_inches="tight")
@@ -720,9 +728,9 @@ plt.show()
 Directly implements **Removing Multicollinearity** from the Project Architecture diagram by contrasting Variance Inflation Factors (VIF).
 ##### 2. What is/are the insight(s) found from the chart?
 - Base OHLC predictors exhibit extreme multicollinearity: **`Open` VIF = 81.93**, **`High` VIF = 79.20**, **`Low` VIF = 34.56** (all far above the standard threshold of 10).
-- Transforming them into `Mid_Price`, `HL_Range`, `Open_Position`, `Open_Gap`, and `Volatility_3M` slashes **every VIF below 2.15**!
+- Transforming them into `Mid_Price`, `HL_Range`, `Open_Position`, `Open_Gap`, and `Return_Volatility_3M` slashes **every VIF below 1.80** (`HL_Range = 1.79`)!
 ##### 3. Will the gained insights help creating a positive business impact?
-Yes. Gives stakeholders two clean choices: keep interpretable low-VIF drivers (`Track B`, VIF < 2.15) for causal attribution, or use **L2 Ridge / L1 Lasso** on `Open, High, Low` (`Track A`) when minimizing raw RMSE is top priority.
+Yes. Gives stakeholders two clean choices: keep interpretable low-VIF drivers (`Track B`, VIF < 1.80) for causal attribution, or use **L2 Ridge / Log-Log Ridge** on `Open, High, Low` (`Track A`) for contemporaneous estimation.
 """))
 
     # Chart 17
@@ -805,7 +813,7 @@ sns.scatterplot(
     ax=ax,
 )
 ax.axhline(0, color="black", linestyle="--", lw=1)
-ax.axvline(0.5, color="#6a3d9a", linestyle=":", lw=1.4, label="High-Volatility Threshold (HL_Pct_Range = 0.50)")
+ax.axvline(0.5, color="#6a3d9a", linestyle=":", lw=1.4, label="Proposed Illustrative Threshold (HL_Pct_Range = 0.50)")
 ax.set_title("Chart 19: Open-to-Close Candle Return (%) vs Relative Volatility Ratio")
 ax.set_xlabel("Relative Volatility: (High - Low) / Low")
 ax.set_ylabel("Intra-Month Return: (Close - Open) / Open [%]")
@@ -818,10 +826,9 @@ plt.show()
 ##### 1. Why did you pick the specific chart?
 Explores whether high intra-month volatility correlates with bearish (`Close < Open`) or bullish (`Close > Open`) candle bodies across market regimes.
 ##### 2. What is/are the insight(s) found from the chart?
-- Pre-Crisis months cluster tightly inside `HL_Pct_Range < 0.50` with balanced positive returns.
-- Post-Crisis observations spread violently past `HL_Pct_Range > 0.50` (reaching `14.8x` in Mar 2020 with `-36.2%` candle body drop).
+- Pre-Crisis months cluster mostly inside `HL_Pct_Range < 0.50`, whereas Post-Crisis months frequently spread well past `0.50` (reaching `14.8x` in Mar 2020 with a `-36.2%` candle body drop).
 ##### 3. Will the gained insights help creating a positive business impact?
-Yes. Establishes `HL_Pct_Range > 0.50` as an empirical **volatility regime trigger** for automated trading-desk risk alerts.
+Yes, as an exploratory risk indicator—identifying `HL_Pct_Range > 0.50` as a **proposed heuristic starting point** that would require formal out-of-sample backtesting and risk-committee calibration before operational alert use.
 """))
 
     # Chart 20
@@ -1002,10 +1009,10 @@ for k, v in fsets.items():
 ##### What all feature selection methods have you used and why?
 We combined **VIF multicollinearity diagnostics** (`compute_vif`), **Pearson/Spearman correlation analysis**, and **L1 Lasso regularization** across three structured feature tracks:
 - **Track A (`ohlc_base`):** `Open`, `High`, `Low` (VIF 34.6–81.9, handled via Ridge/Lasso/ElasticNet).
-- **Track B (`ohlc_decollinearized`):** `Mid_Price`, `HL_Range`, `Open_Position`, `Open_Gap`, `Volatility_3M` (all VIF < 2.15!).
-- **Track C (`causal_lag_forecast`):** 14 purely historical `t-1..t-12` features (zero contemporaneous month `Open/High/Low`) for true 1-month-ahead forecasting.
+- **Track B (`ohlc_decollinearized`):** `Mid_Price`, `HL_Range`, `Open_Position`, `Open_Gap`, `Return_Volatility_3M` (all VIF < 1.80!).
+- **Track C (`causal_lag_forecast`):** 15 purely historical `t-1..t-12` features (including `Close_Level_Std_3M` and `Return_Volatility_3M`, zero current-month `Open/High/Low`) for genuine 1-month-ahead forecasting.
 ##### Which all features you found important and why?
-`Low`, `High`, `Open`, and `Mid_Price` carry >97% explanatory power for same-month `Close`, while `Prev_Close`, `MA_3`, `MA_6`, `Prev_High`, and `Prev_Low` anchor 1-month-ahead forecasting.
+`Low`, `High`, `Open`, and `Mid_Price` carry >97% explanatory power for contemporaneous intra-month `Close_t` estimation, while `Prev_Close` anchors 1-month-ahead forecasting.
 """))
 
     cells.append(md("### 5. Data Transformation & 6. Data Scaling"))
@@ -1058,12 +1065,12 @@ print(f"Test  Close range: INR {y_te_demo.min():.2f} - {y_te_demo.max():.2f}")
     cells.append(md("## ***7. ML Model Implementation***"))
     cells.append(md("""
 We strictly distinguish **contemporaneous estimation** from **genuine ahead-of-month forecasting**, and **select champion models exclusively via `TimeSeriesSplit(n_splits=5)` `CV_RMSE` inside `X_train`** (zero test-set peeking!):
-- **Track A — Contemporaneous OHLC Estimation (`Open_t, High_t, Low_t -> Close_t`):** Intra-month estimation benchmarking how `Close_t` relates to same-month trading bounds (note: `High_t` and `Low_t` are only fully known once month $t$ finishes).
-- **Track B — Contemporaneous Decollinearized Estimation (`VIF < 2.15`):** Tests low-multicollinearity same-month + lagged features.
-- **Track C — Genuine 1-Month-Ahead Causal Forecasting (`t-1..t-12 -> Close_t`):** Predicts `Close_t` **before month $t$ begins** using strictly historical OHLC lags, moving averages, volatility, and calendar encodings—including **stationary log-return target models (`LogReturnTargetRegressor`)** so tree ensembles generalize across CV price trends!
+- **Track A — Contemporaneous OHLC Estimation (`Open_t, High_t, Low_t -> Close_t`):** Intra-month estimation only. Because `High_t` and `Low_t` are not known before month $t$ finishes, **Track A CANNOT predict next month's closing price ahead-of-time**.
+- **Track B — Contemporaneous Decollinearized Estimation (`VIF < 1.80`):** Tests low-multicollinearity same-month + lagged features.
+- **Track C — Genuine 1-Month-Ahead Causal Forecasting (`t-1..t-12 -> Close_t`):** Predicts `Close_t` **before month $t$ begins** using strictly historical OHLC lags, moving averages, return volatility, and calendar encodings—benchmarked under both **fixed-train CV selection** and **expanding-window walk-forward (rolling-origin) evaluation** against Naïve Persistence (`Close_{t-1}`) and Walk-Forward `ARIMA(1,1,1)`!
 """))
 
-    cells.append(md("### Run Full Track A, Track B, and Track C Suites (Sorted Strictly by `CV_RMSE`)"))
+    cells.append(md("### Run Full Track A, Track B, and Track C Suites (CV-Selected + Walk-Forward Evaluation)"))
     cells.append(code("""
 # Track A: Contemporaneous Estimation
 X_tr_a, X_te_a, y_tr_a, y_te_a, d_tr_a, d_te_a = chronological_split(df, fsets["ohlc_base"])
@@ -1073,7 +1080,7 @@ res_a, models_a, preds_a = evaluate_model_suite(X_tr_a, X_te_a, y_tr_a, y_te_a)
 X_tr_b, X_te_b, y_tr_b, y_te_b, d_tr_b, d_te_b = chronological_split(df, fsets["ohlc_decollinearized"])
 res_b, models_b, preds_b = evaluate_model_suite(X_tr_b, X_te_b, y_tr_b, y_te_b)
 
-# Track C: Genuine 1-Month-Ahead Forecasting (with stationary log-return models + ARIMA/Naive benchmarks)
+# Track C: Genuine 1-Month-Ahead Forecasting (Fixed-Train CV Selection + Expanding Walk-Forward)
 X_tr_c, X_te_c, y_tr_c, y_te_c, d_tr_c, d_te_c = chronological_split(df, fsets["causal_lag_forecast"])
 res_c, models_c, preds_c = evaluate_model_suite(
     X_tr_c, X_te_c, y_tr_c, y_te_c, include_return_models=True
@@ -1085,29 +1092,21 @@ naive_cv_rmse = float(np.mean([
 ]))
 naive_metrics = compute_regression_metrics(y_te_c, X_te_c["Prev_Close"], n_features=1)
 
-# Classical Rolling 1-Step-Ahead ARIMA(1,1,1) on exact Track C Test dates
-test_start_c = d_te_c.min()
-full_close_series = df.set_index("Date")["Close"]
-history_arima = list(full_close_series[full_close_series.index < test_start_c].values)
-test_series_c = full_close_series[full_close_series.index >= test_start_c]
-arima_preds = []
-with warnings.catch_warnings():
-    warnings.simplefilter("ignore")
-    for obs in test_series_c.values:
-        fit_arima = ARIMA(history_arima, order=(1, 1, 1)).fit()
-        arima_preds.append(float(fit_arima.forecast(steps=1)[0]))
-        history_arima.append(float(obs))
-arima_preds = np.array(arima_preds)
-arima_metrics = compute_regression_metrics(test_series_c.values, arima_preds, n_features=2)
+# Consistent Expanding-Window Walk-Forward Evaluation across all 35 test months (Jan-2018 - Nov-2020)
+wf_df, wf_dates, wf_preds = walk_forward_track_c_evaluation(
+    df, fsets["causal_lag_forecast"], train_ratio=0.80
+)
+arima_preds = wf_preds["WF_ARIMA(1,1,1)"]
 
 print("=== TRACK A: CONTEMPORANEOUS ESTIMATION (SORTED BY CV_RMSE) ===")
 display(res_a)
 print("=== TRACK B: CONTEMPORANEOUS DECOLLINEARIZED ESTIMATION (SORTED BY CV_RMSE) ===")
 display(res_b)
-print("=== TRACK C: GENUINE 1-MONTH-AHEAD FORECASTING (SORTED BY CV_RMSE) ===")
+print("=== TRACK C: FIXED-TRAIN 1-MONTH-AHEAD FORECASTING (SORTED BY CV_RMSE) ===")
 print(f"Naive Persistence (Close_{{t-1}} -> Close_t): CV_RMSE={naive_cv_rmse:.4f} | Test={naive_metrics}")
-print(f"Rolling 1-Step ARIMA(1,1,1) [Post-Hoc TS]   : Test={arima_metrics}")
 display(res_c)
+print("=== TRACK C: EXPANDING WALK-FORWARD (ROLLING-ORIGIN) EVALUATION (35 TEST MONTHS) ===")
+display(wf_df)
 """))
 
     cells.append(md("### ML Model - 1: Linear & Regularized Regression Family (Track A Estimation)"))
@@ -1173,11 +1172,11 @@ sns.barplot(data=b_melt, x="Model", y="RMSE", hue="Split", palette=["#2ca02c", "
 axes[0].set_title("Track A Boosting: CV RMSE vs Test RMSE")
 axes[0].tick_params(axis="x", rotation=12)
 
-# Track C CV_RMSE comparison showing why Return_XGBoost_Tuned wins strict CV selection
-top_c = res_c.head(6).copy()
-sns.barplot(data=top_c, x="CV_RMSE", y="Model", palette="viridis", ax=axes[1])
-axes[1].axvline(naive_cv_rmse, color="red", linestyle="--", lw=1.5, label=f"Naive Persistence CV ({naive_cv_rmse:.2f})")
-axes[1].set_title("Track C Genuine Forecasting: CV RMSE Selection (Return_XGBoost Wins!)")
+# Track C Walk-Forward (Rolling-Origin) RMSE comparison vs Naive Persistence & ARIMA(1,1,1)
+sns.barplot(data=wf_df, x="WF_RMSE", y="Model", palette="viridis", ax=axes[1])
+axes[1].axvline(naive_metrics["RMSE"], color="red", linestyle="--", lw=1.5, label=f"Naive Persistence ({naive_metrics['RMSE']:.2f})")
+axes[1].set_title("Track C Walk-Forward Test RMSE: Naive & ARIMA Beat ML!")
+axes[1].set_xlabel("Walk-Forward Test RMSE (INR)")
 axes[1].legend(fontsize=8.5)
 fig.tight_layout()
 fig.savefig(FIG_DIR / "19_model3_boosting_trackA_vs_trackC.png", bbox_inches="tight")
@@ -1185,12 +1184,12 @@ plt.show()
 """))
     cells.append(md("""
 #### 1. Explain the ML Model used and it's performance using Evaluation metric Score Chart.
-- On **Track A (Estimation)**, raw-level `GradientBoosting_Tuned` (`CV_RMSE = 36.06`, Test RMSE **INR 20.78**) and `XGBoost_Tuned` (`CV_RMSE = 37.49`, Test RMSE **INR 27.50**) fail CV selection due to monotonic trend clamping.
-- On **Track C (Genuine 1-Month-Ahead Causal Forecasting)**, predicting raw prices gave tree ensembles terrible expanding-CV RMSE (`44.9–54.3`). Reformulating the target into **stationary log-returns (`LogReturnTargetRegressor`)** fixed CV extrapolation: **`Return_XGBoost_Tuned`** won strict `TimeSeriesSplit` CV (**`CV_RMSE = 11.90`**, beating Naive Persistence **`12.04`** and Lasso **`12.38`**) and achieved **Test RMSE = INR 41.09, MAE = INR 25.37, $R^2 = 0.8941$, MAPE = 24.14%** on the untouched 2018–2020 crash!
-- **Post-Hoc Diagnostic Comparison (Not Used for Selection):** For transparency, Rolling 1-Step `ARIMA(1,1,1)` scored Test RMSE **INR 39.12** ($R^2 = 0.9040$), Naive Persistence **INR 39.35**, and unadjusted `XGBoost_Baseline` **INR 37.12** (though it had `CV_RMSE = 54.26`). Crucially, **every** pure lag model incurs ~₹37–41 error because sudden fraud shocks (`Sep-18 -46.6%`, `Apr-19 -38.9%`) are absent from historical prices.
+- On **Track A (Estimation Only)**, raw-level `GradientBoosting_Tuned` (`CV_RMSE = 36.06`, Test RMSE **INR 20.78**) and `XGBoost_Tuned` (`CV_RMSE = 37.49`, Test RMSE **INR 27.50**) fail CV selection due to monotonic trend clamping.
+- On **Track C (Genuine 1-Month-Ahead Causal Forecasting)**:
+  - **Fixed-Train `CV_RMSE` Selection:** Reformulating the target into stationary log-returns (`LogReturnTargetRegressor`) lets **`Return_XGBoost_Tuned`** narrowly win training CV (**`CV_RMSE = 11.87`**, vs. Naive Persistence **`12.04`** and `Lasso_Tuned` **`12.45`**), yielding held-out **Test RMSE = INR 41.35, MAE = INR 25.41, $R^2 = 0.8927$, MAPE = 24.03%**.
+  - **Crucial Negative Finding vs. Naïve Persistence & Walk-Forward Evaluation:** On the held-out test set, **`Return_XGBoost_Tuned` (`₹41.35`) loses to Naïve Persistence (`₹39.35`, MAE `₹24.24`, MAPE `23.03%`) and Walk-Forward `ARIMA(1,1,1)` (`₹39.12`, MAPE `22.24%`)**. Even when ML models are retrained monthly in an **expanding walk-forward evaluation** (`WF_Return_Ridge` `₹40.55`, `WF_Return_XGBoost` `₹40.76`, `WF_Level_XGBoost` `₹39.17` with `MAPE 28.23%`), **none consistently beat Naïve Persistence or Walk-Forward `ARIMA(1,1,1)` across RMSE, MAE, and MAPE!** The narrow training-CV advantage does not carry over to the 2018–2020 crash horizon.
 #### 2. Business Impact of Evaluation Metrics
-- **CV_RMSE (Training Folds Only)** prevents selection bias on the held-out test set.
-- **Test RMSE & MAE** measure rupee exposure; **Test MAPE** evaluates scale fairness across ₹360 peaks and ₹12 troughs.
+- **CV_RMSE (Training Folds Only)** prevents selection bias on the held-out test set, while **Expanding Walk-Forward** reveals honestly that pure price-lag ML offers no reliable edge over a random-walk baseline during exogenous governance crises.
 """))
 
     cells.append(md("### Comprehensive Model Comparison & Final Selection"))
@@ -1216,8 +1215,8 @@ axes[0].set_ylabel("Close Price (INR)")
 axes[0].legend(fontsize=8.5)
 
 axes[1].plot(d_te_c, y_te_c, label="Actual Close", color="#111111", lw=2.3, marker="o", ms=3.5)
-axes[1].plot(d_te_c, preds_c["Return_XGBoost_Tuned"], label="Return_XGBoost_Tuned (Track C CV Winner)", color="#d95f02", ls="--", lw=1.9)
-axes[1].plot(test_series_c.index, arima_preds, label="Rolling ARIMA(1,1,1) [Post-Hoc]", color="#7570b3", ls=":", lw=1.7)
+axes[1].plot(d_te_c, preds_c["Return_XGBoost_Tuned"], label="Return_XGBoost_Tuned (CV-Selected, Fixed)", color="#d95f02", ls="--", lw=1.9)
+axes[1].plot(wf_dates, arima_preds, label="Walk-Forward ARIMA(1,1,1) (Stronger Benchmark)", color="#7570b3", ls=":", lw=1.8)
 axes[1].set_title("Track C 1-Month-Ahead Forecast: Held-Out Trajectory (Jan 2018 - Nov 2020)")
 axes[1].set_ylabel("Close Price (INR)")
 axes[1].legend(fontsize=8.5)
@@ -1267,10 +1266,9 @@ for label, yt, yp in [
 - **`CV_RMSE` (`TimeSeriesSplit` inside `X_train`):** Ensures model selection is completely free of held-out test-set leakage.
 - **Test `RMSE`, `MAE`, `MAPE`, and `Adjusted R²` (with Moving Block Bootstrap 95% CIs):** `RMSE` guards against severe rupee drawdowns, `MAPE` enforces percentage fairness across ₹360 peaks and ₹12 troughs, and `block_size=3` bootstrap CIs respect monthly residual autocorrelation.
 
-### 2. Which ML models did you choose as final champions and why?
-We deploy **separate, task-matched CV-selected champions** for the two distinct business tasks:
-- **Contemporaneous Estimation Champion (Track A — `Ridge_LogLog_Tuned`):** Ranked #1 on strict `TimeSeriesSplit` CV (`CV_RMSE = 5.23`), delivering **Test RMSE = INR 15.86**, **lowest Test MAE = INR 9.59**, **$R^2 = 0.9847$**, and **Test MAPE = 8.42%** (Moving Block Bootstrap 95% CI `[5.54%, 12.11%]`). Companion `Ridge_Tuned` (`CV_RMSE = 5.34`, Test RMSE **INR 15.82**) is retained for raw-scale benchmarking.
-- **Genuine 1-Month-Ahead Forecasting Champion (Track C — `Return_XGBoost_Tuned`):** Ranked #1 on strict `TimeSeriesSplit` CV (`CV_RMSE = 11.90`, beating Naive Persistence `12.04` and Lasso `12.38`) by predicting stationary log-returns, achieving **Test RMSE = INR 41.09, MAE = INR 25.37, $R^2 = 0.8941$, MAPE = 24.14%** on the untouched 2018–2020 crash!
+### 2. Which ML models did you choose and what are the honest conclusions?
+- **Contemporaneous Estimation Champion (Track A — `Ridge_LogLog_Tuned`):** Ranked #1 on strict `TimeSeriesSplit` CV (`CV_RMSE = 5.23`), delivering **Test RMSE = INR 15.86**, **lowest Test MAE = INR 9.59**, **$R^2 = 0.9847$**, and **Test MAPE = 8.42%** (Moving Block Bootstrap 95% CI `[5.54%, 12.11%]`). **Important:** Track A uses same-month `[Open_t, High_t, Low_t]` and is strictly an estimation model—it **cannot** forecast next month ahead-of-time.
+- **Genuine 1-Month-Ahead Forecasting (Track C — `Return_XGBoost_Tuned` vs. Naïve Persistence):** `Return_XGBoost_Tuned` won strict training CV (`CV_RMSE = 11.87`), achieving held-out **Test RMSE = INR 41.35, MAE = INR 25.41, $R^2 = 0.8927$, MAPE = 24.03%**. **However, Naïve Persistence (`INR 39.35`, MAE `24.24`, MAPE `23.03%`) and Walk-Forward `ARIMA(1,1,1)` (`INR 39.12`, MAPE `22.24%`) remain stronger held-out forecasting benchmarks**—even under expanding walk-forward retraining (`WF_Return_XGBoost ₹40.76`). Thus, we explicitly do **not** claim ML superiority for 1-month-ahead forecasting without exogenous news/governance inputs.
 """))
 
     cells.append(md("### 3. Explain the model which you have used and the feature importance using any model explainability tool?"))
@@ -1406,14 +1404,16 @@ print("Track A & Track C saved-model reload sanity checks PASSED.")
 # **Conclusion & Practical Business Recommendations**
 
 ### Key Takeaways
-1. **Strict CV-Selected Contemporaneous Estimation (Track A):** `Ridge_LogLog_Tuned` ranks #1 on `TimeSeriesSplit` CV (`CV_RMSE = 5.23`) and achieves **Test RMSE = INR 15.86, lowest Test MAE = INR 9.59, $R^2 = 0.9847$, and MAPE = 8.42%** (Moving Block Bootstrap 95% CI: `[5.54%, 12.11%]`), decisively beating tree ensembles (`CV_RMSE 36.1–37.5`) because regularized linear models extrapolate smoothly without training-ceiling clamping.
-2. **Multicollinearity Resolved (Track B):** Base OHLC predictors exhibit severe multicollinearity (`VIF` 34.56–81.93). Transforming into `Mid_Price`, `HL_Range`, `Open_Position`, `Open_Gap`, and `Volatility_3M` cuts every `VIF` below **2.15** while CV-selected `Lasso_Tuned` retains $R^2 = 0.9741$.
-3. **Genuine 1-Month-Ahead Causal Forecasting (Track C):** When predicting `Close_t` before month $t$ begins, predicting stationary log-returns resolves tree non-stationarity in expanding CV: **`Return_XGBoost_Tuned`** wins strict `CV_RMSE` (**11.90**, beating Naive Persistence **12.04** and Lasso **12.38**) and delivers **Test RMSE = INR 41.09, MAE = INR 25.37, $R^2 = 0.8941$, MAPE = 24.14%** on the 2018–2020 crash. Exogenous governance shocks (`Sep-18 -46.6%`, `Apr-19 -38.9%`) cannot be foreseen from historical price lags alone.
+1. **Strict CV-Selected Contemporaneous Estimation (Track A — Estimation Only):** `Ridge_LogLog_Tuned` ranks #1 on `TimeSeriesSplit` CV (`CV_RMSE = 5.23`) and achieves **Test RMSE = INR 15.86, Test MAE = INR 9.59, $R^2 = 0.9847$, and MAPE = 8.42%** (Moving Block Bootstrap 95% CI: `[5.54%, 12.11%]`). Because Track A uses same-month `High_t` and `Low_t`, it **cannot** forecast future months ahead-of-time.
+2. **Multicollinearity Resolved (Track B):** Transforming raw OHLC (`VIF` 34.56–81.93) into `Mid_Price`, `HL_Range`, `Open_Position`, `Open_Gap`, and `Return_Volatility_3M` cuts every `VIF` below **1.80** while CV-selected `Lasso_Tuned` retains $R^2 = 0.9736$.
+3. **Genuine 1-Month-Ahead Causal Forecasting (Track C — Honest Random-Walk Finding):** While `Return_XGBoost_Tuned` marginally won training CV (`CV_RMSE = 11.87` vs. Naïve Persistence `12.04`), it achieved **Test RMSE = INR 41.35 ($R^2 = 0.8927$)** and **lost to Naïve Persistence (`INR 39.35`, MAE `24.24`, MAPE `23.03%`) and Walk-Forward `ARIMA(1,1,1)` (`INR 39.12`)**—even under expanding walk-forward retraining (`₹40.76`). Pure historical price lags do not beat random-walk persistence across exogenous fraud crashes.
 
-### Practical Operational Recommendations
-- **Separate Estimation vs. Forecasting Workflows in Production:** Use `best_yes_bank_forecast_model.joblib` (`forecast_next_month_close`) at month start for genuine ahead-of-month price forecasting, and `best_yes_bank_loglog_model.joblib` (`Ridge_LogLog_Tuned`) for intra-month closing fair-value benchmarking once `[Open, High, Low]` bounds form.
-- **Operationalize Volatility Alerts Without Look-Ahead:** At the start of month $t$, monitor **lagged prior-month `Prev_HL_Pct_Range`** and **`Volatility_3M`** (both available strictly from $t-1$ and earlier); during active trading inside month $t$, compute live running **`(High_so_far - Low_so_far) / Low_so_far`** and trigger risk-desk margin/stop-loss reviews whenever it crosses **`0.50`**.
-- **Pair Price Models with Governance & News Sentiment Triggers:** Supplement historical lags with RBI regulatory filing monitors, NPA divergence alerts, and financial news sentiment NLP scores, retraining monthly on expanding chronological windows with drift alerts when rolling 3-month MAPE exceeds `15%`.
+### Proposed Operational Recommendations (Research Prototype)
+> *Note: This repository is a research prototype for educational and evaluation purposes, not a live financial service. The illustrative monitoring thresholds below are **proposed starting points requiring out-of-sample backtesting and risk-committee calibration** before deployment—not experimentally validated rules.*
+
+- **Use Track A Strictly for Post-Close / Intra-Month Fair-Value Diagnostics:** Keep Track C (`best_yes_bank_forecast_model.joblib`) separate as the ahead-of-month ML research artifact alongside **Naïve Persistence and `ARIMA(1,1,1)` as required baseline benchmarks** (since they outperformed ML on held-out forecasting).
+- **Proposed Heuristic Volatility Monitoring (Requires Calibration):** At month start, monitor lagged `Prev_HL_Pct_Range`, `Return_Volatility_3M`, and `Close_Level_Std_3M` (`<= t-1`); intra-month, track live running `(High_so_far - Low_so_far) / Low_so_far`, calibrating an alert threshold (e.g., an illustrative starting value of `0.50`) on validation regimes before operational use.
+- **Governance Integration & Recalibration Alerts:** Supplement price history with RBI regulatory filings and news NLP sentiment; monitor rolling 3-month MAPE against a calibrated drift threshold (e.g., an illustrative `15%` starting point pending backtesting).
 
 ### ***Hurrah! You have successfully completed your Machine Learning Capstone Project !!!***
 """))

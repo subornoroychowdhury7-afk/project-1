@@ -1,6 +1,6 @@
 # Yes Bank Stock Closing Price Prediction
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/subornoroychowdhury7-afk/yes-bank/blob/main/Yes_Bank_Stock_Closing_Price_Prediction.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/subornoroychowdhury7-afk/project-1/blob/main/Yes_Bank_Stock_Closing_Price_Prediction.ipynb)
 
 End-to-end, leakage-free **Machine Learning Regression & Time-Series Forecasting** capstone analyzing **185 continuous monthly OHLC observations (`Jul-2005` to `Nov-2020`)** of Yes Bank Limited (`NSE: YESBANK`), evaluating predictive generalization across Yes Bank's rapid ascent (**INR 404.00** peak) and post-September 2018 Rana Kapoor governance collapse (**INR 11.95** trough).
 

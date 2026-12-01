@@ -57,7 +57,7 @@ Following the project architecture, the workflow progresses through six discipli
 
     cells.append(md("""
 # **GitHub Link -**
-https://github.com/subornoroychowdhury7-afk/yes-bank
+https://github.com/subornoroychowdhury7-afk/project-1
 """))
 
     cells.append(md("""
@@ -92,12 +92,12 @@ import sys
 from pathlib import Path
 
 if not Path("src").exists() or not Path("data/data_YesBank_StockPrices.csv").exists():
-    if not Path("yes-bank").exists():
+    if not Path("project-1").exists():
         subprocess.run(
-            ["git", "clone", "https://github.com/subornoroychowdhury7-afk/yes-bank.git"],
+            ["git", "clone", "https://github.com/subornoroychowdhury7-afk/project-1.git"],
             check=True,
         )
-    os.chdir("yes-bank")
+    os.chdir("project-1")
 
 if str(Path(".").resolve()) not in sys.path:
     sys.path.insert(0, str(Path(".").resolve()))

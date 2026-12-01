@@ -245,7 +245,7 @@ def build_deck(fig_dir: Path, out_path: Path) -> None:
         ("1. Separate Estimation from Forecasting & Keep Naive/ARIMA Baselines", "Use Track A solely for post-close/intra-month fair-value diagnostics; benchmark any Track C ML forecaster strictly against Naive Persistence & ARIMA."),
         ("2. Operationalize Volatility Signals With Calibration (Unvalidated Heuristic Starting Points)", "Track lagged Prev_HL_Pct_Range & Return_Volatility_3M at month start and running (High_so_far - Low_so_far)/Low_so_far mid-month. Illustrative thresholds (0.50 range ratio, 15% 3M MAPE drift) require backtesting & risk calibration—not proven optimal rules."),
         ("3. Pair Historical Prices with Exogenous Governance & News Signals", "Pure historical prices cannot foresee sudden corporate shocks (Sep-18 -46.6%); integrate RBI regulatory filings and news NLP sentiment."),
-        ("4. Research Prototype Scope & Video Deliverable", "Verified by 5/5 unit tests (data fail-fast, causality parity). Video script is aligned in Video_Presentation_Script.md; record video separately if required."),
+        ("4. Research Prototype Scope & Reproducibility", "Verified by 5/5 unit tests (fail-fast validation, causality parity) and full execution log in outputs/reproducibility_log.txt."),
     ], font_size=13.5)
     add_footer(s11, 11)
 

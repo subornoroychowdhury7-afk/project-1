@@ -76,7 +76,8 @@ project-1/
 │   ├── best_yes_bank_ohlc_model.joblib           # Track A raw-scale Ridge companion
 │   └── best_yes_bank_forecast_model.joblib       # Track C CV-selected forecaster + feature list
 ├── outputs/
-│   └── figures/                                  # 29 publication-ready UBM, model & SHAP charts
+│   ├── figures/                                  # 29 publication-ready UBM, model & SHAP charts
+│   └── reproducibility_log.txt                   # Full verified unittest + run_experiments.py output transcript
 ├── src/
 │   ├── data_loader.py                            # Fail-fast strict validation (nulls, duplicates, OHLC, gaps)
 │   ├── features.py                               # Causal lags, Return_Volatility_3M, Close_Level_Std_3M, VIF
@@ -86,14 +87,11 @@ project-1/
 │   └── test_pipeline.py                          # 5 unit tests (fail-fast loader, causality at/after mutation, parity, VIF, WF)
 ├── Yes_Bank_Stock_Closing_Price_Prediction.ipynb # Executed Colab-ready notebook (0 errors)
 ├── Yes_Bank_Stock_Price_Prediction_Insights.pptx # 11-slide executive presentation deck
-├── Video_Presentation_Script.md                  # Slide-by-slide speaker script (~6 min; record video separately)
 ├── run_experiments.py                            # Aligned CLI experiment & verification runner
 ├── build_notebook.py                             # Reproducible notebook generator
 ├── build_presentation.py                         # Reproducible PPTX generator
 └── requirements.txt                              # Clean UTF-8 cross-platform dependencies
 ```
-
-> **Note on Video Deliverable:** This repository contains `Video_Presentation_Script.md`, not a recorded video file. Record and upload your presentation video separately if requested by the submission portal.
 
 ---
 

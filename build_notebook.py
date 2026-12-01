@@ -42,17 +42,17 @@ def build_notebook() -> nbf.NotebookNode:
 
 Yes Bank Limited, once one of India's fastest-growing private sector banks, experienced an extraordinary rise from its IPO era in **July 2005** (closing at **INR 12.46**) to an all-time monthly high of **INR 404.00** (monthly close peak **INR 367.90** in July 2018), followed by a catastrophic collapse triggered in **September 2018** when the Reserve Bank of India (RBI) declined to extend co-founder Rana Kapoor's tenure amid governance and NPA under-reporting disclosures. By **July 2020**, following the March 2020 RBI moratorium and reconstruction scheme, the monthly closing price fell to **INR 11.95**.
 
-This project builds an end-to-end, production-grade regression and forecasting pipeline on **185 continuous monthly records (`Jul-2005` to `Nov-2020`)** to predict Yes Bank's monthly closing stock price (`Close`) and evaluate how linear, regularized, target-conditioned, and tree-based ensemble models perform across structural market regimes.
+This project builds an **end-to-end research pipeline** on **185 continuous monthly records (`Jul-2005` to `Nov-2020`)** to predict Yes Bank's monthly closing stock price (`Close`) and evaluate how linear, regularized, target-conditioned, and tree-based ensemble models perform across structural market regimes.
 
 Following the project architecture, the workflow progresses through six disciplined stages:
 1. **Exploratory Data Analysis (UBM Rule - Univariate, Bivariate, Multivariate):** Twenty visualizations covering monthly candlestick structure, 3M/6M/12M moving averages, underwater drawdowns, ACF/PACF correlograms, return distributions, crisis regime shifts, `Close(n)` vs `Open(n+1)` continuity, correlation heatmaps, pair plots, and Variance Inflation Factor (VIF) multicollinearity diagnostics.
 2. **Data Clean-up & Integrity Audit:** Programmatic verification confirming **0 missing values**, **0 duplicate rows/dates**, **0 non-positive prices**, **0 OHLC boundary violations**, and **0 missing monthly intervals**, while documenting minor data-dictionary typos in the reference brief.
-3. **Time-Series-Aware Hypothesis Testing:** (H1) continuity between prior `Close(n)` and next `Open(n+1)` ($r = 0.99995, p < 10^{-100}$); (H2) Newey-West HAC autocorrelation-robust tests (`p = 0.0118` returns; `p = 7.97e-8` log relative volatility) plus exploratory Mann-Whitney U checks showing post-Sep 2018 regime shifts; and (H3) raw `Close` non-stationarity (ADF $p = 0.3291$) resolved by log-differencing (ADF $p = 1.29 \\times 10^{-21}$).
+3. **Time-Series-Aware Hypothesis Testing:** (H1) descriptive price-level continuity (`r = 0.99995, rho = 0.99981` without i.i.d. level p-values) paired with stationary opening-gap (`std = 1.24%`, ADF $p = 1.49 \times 10^{-18}$) and stationary return-continuity HAC/block-bootstrap tests (`r = 0.9953`, 95% CI `[0.9923, 0.9971]`, block-perm $p = 0.0005$); (H2) Newey-West HAC autocorrelation-robust tests (`p = 0.0118` returns; `p = 7.97e-8` log relative volatility) plus exploratory Mann-Whitney U checks showing post-Sep 2018 regime shifts; and (H3) raw `Close` non-stationarity (ADF $p = 0.3291$) resolved by log-differencing (ADF $p = 1.29 \times 10^{-21}$).
 4. **Feature Engineering & Pre-processing:** Strictly causal lag/rolling indicators (`Prev_Close`, `MA_3`, `MA_6`, `MA_12`, `Close_Level_Std_3M`, `Return_Volatility_3M`), decollinearized OHLC transforms reducing max VIF from **81.93** to **1.79**, chronological **80/20 splitting** (`Jul-05 to Oct-17` train vs `Nov-17 to Nov-20` test), and leakage-free `StandardScaler` + `log1p` target conditioning.
 5. **CV-Selected Multi-Track Modeling:** Strict **`TimeSeriesSplit(5)` `CV_RMSE`** model selection inside `X_train` (zero test peeking!) explicitly separating **Track A/B Contemporaneous Estimation** (`Open_t, High_t, Low_t -> Close_t`) from **Track C Genuine 1-Month-Ahead Causal Forecasting** (`t-1..t-12 -> Close_t` before month $t$ begins).
 6. **Explainability, Block Bootstrap & Reproducible Inference:** SHAP and standardized-coefficient interpretability, **Moving Block Bootstrap (`b=3`) 95% CIs**, and `joblib` persistence for **both** Track A estimation and Track C forecasting (`forecast_next_month_close`), verified on held-out test examples.
 
-**Headline Results & Honest Benchmarking:** Selected strictly by `TimeSeriesSplit` `CV_RMSE`, **`Ridge_LogLog_Tuned`** (`CV_RMSE = 5.23`) wins Track A *contemporaneous intra-month estimation* (`Test RMSE = INR 15.86`, `MAE = INR 9.59`, $R^2 = 0.9847$, `MAPE = 8.42%`; Block Bootstrap 95% CI: `[5.54%, 12.11%]`). **Critically, Track A uses same-month `[High_t, Low_t]` and CANNOT predict next month ahead-of-time.** On **Track C genuine 1-month-ahead forecasting**, predicting stationary log-returns fixes tree CV behavior (**`Return_XGBoost_Tuned`** `CV_RMSE = 11.87`, held-out `Test RMSE = INR 41.35`, $R^2 = 0.8927$), yet **held-out Naïve Persistence (`INR 39.35`, MAE `24.24`, MAPE `23.03%`) and Walk-Forward `ARIMA(1,1,1)` (`INR 39.12`) outperform ML**, confirming that exogenous governance shocks limit pure price-lag forecasting in this **research prototype** (dataset: `data_YesBank_StockPrices.csv`, Jul 2005–Nov 2020).
+**Headline Results & Honest Benchmarking:** Selected strictly by `TimeSeriesSplit` `CV_RMSE`, **`Ridge_LogLog_Tuned`** (`CV_RMSE = 5.23`) wins Track A *contemporaneous intra-month estimation* (`Test RMSE = INR 15.86`, `MAE = INR 9.59`, $R^2 = 0.9847$, `MAPE = 8.42%`; Block Bootstrap 95% CI: `[5.54%, 12.11%]`). **Critically, Track A uses same-month `[High_t, Low_t]` and CANNOT predict next month ahead-of-time.** On **Track C genuine 1-month-ahead forecasting**, CV-selected **`Return_XGBoost_Tuned`** (`CV_RMSE = 11.87`, held-out `Test RMSE = INR 41.35`, `MAE = INR 25.41`, `MAPE = 24.03%`) **did not beat Naïve Persistence (`RMSE = INR 39.35`, `MAE = INR 24.24`, `MAPE = 23.03%`) on the fixed test set**. While non-selected `XGBoost_Baseline` scored lower test `RMSE` (`INR 37.95`) and `MAE` (`INR 23.40`), its training `CV_RMSE` was much worse (`54.54`) and its test `MAPE` was worse (`26.26%`). In expanding walk-forward evaluation (`WF_ARIMA(1,1,1)` `RMSE = INR 39.12`, `MAPE = 22.24%`; `WF_Level_XGBoost` `RMSE = INR 39.17`, `MAE = INR 25.75`, `MAPE = 28.23%`), **no single model wins every metric and no ML approach shows a consistent advantage over persistence** across this **research prototype** (dataset: `data_YesBank_StockPrices.csv`, Jul 2005–Nov 2020).
 """))
 
     cells.append(md("""
@@ -76,7 +76,7 @@ Yes Bank has been in the spotlight since 2018 due to the fraud and governance cr
 
     cells.append(md("""
 # **General Guidelines Followed**
-- **Modular & Production-Grade Code:** Reusable data loading, feature engineering, modeling, and plotting logic resides in `src/` with exception handling, docstrings, and zero target leakage.
+- **Modular & Research-Ready Code:** Reusable data loading, feature engineering, modeling, and plotting logic resides in `src/` with exception handling, docstrings, and zero target leakage.
 - **Strict Chronological Discipline:** No random train-test shuffling; `TimeSeriesSplit(n_splits=5)` is used for all hyperparameter searches, and scalers/transformers are fitted strictly on training folds.
 - **UBM Visualization Standard:** Every chart explicitly answers *Why picked*, *Insights*, and *Business Impact*.
 """))
@@ -86,7 +86,8 @@ Yes Bank has been in the spotlight since 2018 due to the fraud and governance cr
     cells.append(md("### Import Libraries"))
 
     cells.append(code("""
-# Google Colab & environment portability bootstrap (instant no-op when running locally)
+# Google Colab & environment portability bootstrap (checks all project runtime requirements)
+import importlib.metadata
 import importlib.util
 import os
 import subprocess
@@ -104,8 +105,54 @@ if not Path("src").exists() or not Path("data/data_YesBank_StockPrices.csv").exi
 if str(Path(".").resolve()) not in sys.path:
     sys.path.insert(0, str(Path(".").resolve()))
 
-if importlib.util.find_spec("shap") is None:
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "shap"])
+# Verify every runtime requirement used by the pipeline & install if missing or below tested floor
+RUNTIME_REQUIREMENTS = [
+    ("pandas", "pandas", (2, 0)),
+    ("numpy", "numpy", (1, 24)),
+    ("matplotlib", "matplotlib", (3, 7)),
+    ("seaborn", "seaborn", (0, 12)),
+    ("sklearn", "scikit-learn", (1, 3)),
+    ("scipy", "scipy", (1, 10)),
+    ("statsmodels", "statsmodels", (0, 14)),
+    ("xgboost", "xgboost", (1, 7)),
+    ("shap", "shap", (0, 42)),
+    ("joblib", "joblib", (1, 2)),
+]
+
+def _parse_ver_tuple(ver_str: str) -> tuple[int, ...]:
+    parts = []
+    for token in ver_str.split("."):
+        digits = "".join(ch for ch in token if ch.isdigit())
+        if not digits:
+            break
+        parts.append(int(digits))
+    return tuple(parts)
+
+to_install = []
+for mod_name, pip_name, min_ver in RUNTIME_REQUIREMENTS:
+    if importlib.util.find_spec(mod_name) is None:
+        to_install.append(f"{pip_name}>={min_ver[0]}.{min_ver[1]}")
+    else:
+        inst_ver = _parse_ver_tuple(importlib.metadata.version(pip_name))
+        if inst_ver[:2] < min_ver:
+            to_install.append(f"{pip_name}>={min_ver[0]}.{min_ver[1]}")
+
+if to_install:
+    print(f"Installing missing/outdated runtime requirements: {to_install}")
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", *to_install])
+
+if "google.colab" in sys.modules and Path("requirements.txt").exists():
+    req_entries = [
+        line.strip()
+        for line in Path("requirements.txt").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    print("Colab detected — project requirements.txt reference:", ", ".join(req_entries))
+
+print(
+    "Verified runtime dependencies:",
+    {pip_name: importlib.metadata.version(pip_name) for _, pip_name, _ in RUNTIME_REQUIREMENTS},
+)
 
 # Core data & numerical computation
 import json
@@ -142,6 +189,7 @@ from src.features import compute_vif, engineer_features, get_feature_sets
 from src.modeling import (
     chronological_split,
     compute_regression_metrics,
+    evaluate_h1_price_continuity,
     evaluate_model_suite,
     forecast_next_month_close,
     load_model_artifact,
@@ -477,16 +525,16 @@ Yes. Confirms severe **volatility clustering** after governance shocks, justifyi
 """))
 
     # Chart 8
-    cells.append(md("#### Chart - 8: Is `Close(n)` Correlated to `Open(n+1)`? (Bivariate Architecture Question)"))
+    cells.append(md("#### Chart - 8: Is `Close(n)` Correlated to `Open(n+1)`? (Descriptive Price Continuity)"))
     cells.append(code("""
 h1_df = df[["Prev_Close", "Open", "Regime"]].dropna()
-r_val, p_val = stats.pearsonr(h1_df["Prev_Close"], h1_df["Open"])
+r_val = float(stats.pearsonr(h1_df["Prev_Close"], h1_df["Open"]).statistic)
 
 fig, ax = plt.subplots(figsize=(8, 6))
 sns.scatterplot(data=h1_df, x="Prev_Close", y="Open", hue="Regime", palette=["#1f78b4", "#e31a1c"], alpha=0.8, s=55, ax=ax)
 lims = [0, 390]
 ax.plot(lims, lims, "k--", lw=1.3, label="Identity Line (Open_{n+1} = Close_n)")
-ax.set_title(f"Chart 8: Prior Month Close(n) vs Current Month Open(n+1) (r = {r_val:.5f})")
+ax.set_title(f"Chart 8: Prior Close(n) vs Next Open(n+1) [Descriptive r = {r_val:.5f}]")
 ax.set_xlabel("Previous Month Close Price: Close(n) [INR]")
 ax.set_ylabel("Current Month Open Price: Open(n+1) [INR]")
 ax.legend(loc="upper left")
@@ -496,11 +544,11 @@ plt.show()
 """))
     cells.append(md("""
 ##### 1. Why did you pick the specific chart?
-Directly answers the Project Architecture prompt: *"Is Closing price of the nth day [month] correlated to the opening price of n+1th day [month]?"*
+Directly explores the Project Architecture question: *"Is Closing price of the nth day [month] correlated to the opening price of n+1th day [month]?"*
 ##### 2. What is/are the insight(s) found from the chart?
-- Points lie almost identically along the $y=x$ diagonal with **Pearson $r = 0.99995$** across both Pre-Crisis and Post-Crisis regimes!
+- Points lie almost identically along the $y=x$ diagonal (**descriptive Pearson $r = 0.99995$**) across both Pre-Crisis and Post-Crisis regimes. Because price levels carry strong serial dependence, Section 5 pairs this descriptive continuity check with formal stationary inference on opening gaps and returns.
 ##### 3. Will the gained insights help creating a positive business impact?
-Yes. Knowing `Open_{t}` at the very start of month *t* effectively captures `Close_{t-1}` (`Open_Gap` averages near zero with occasional news gaps), making `Open_t` a clean, high-signal anchor at month start.
+Yes. Knowing `Open_{t}` at the start of month *t* tracks `Close_{t-1}` closely (`Open_Gap` averages near zero with occasional news gaps), making `Open_t` a clean month-start reference—while remembering that formal time-series tests must operate on stationary differences rather than raw trending price levels.
 """))
 
     # Chart 9
@@ -878,23 +926,54 @@ Based on our exploratory charts and the Project Architecture questions, we forma
     cells.append(md("""
 ### Hypothetical Statement - 1
 #### 1. State Your research hypothesis as a null hypothesis and alternate hypothesis.
-- **$H_0$ (Null Hypothesis):** There is no linear or monotonic correlation between month *n*'s closing price `Close(n)` and month *n+1*'s opening price `Open(n+1)` ($\\rho = 0$).
-- **$H_1$ (Alternate Hypothesis):** There is a statistically significant correlation between `Close(n)` and `Open(n+1)` ($\\rho \\neq 0$).
+- **Methodological Qualification on Trending Price Levels:** Both `Close(n)` and `Open(n+1)` are non-stationary price-level series with strong serial time dependence (`Close` ADF $p = 0.3291$). Ordinary Pearson/Spearman correlation $p$-values assume i.i.d. observations and therefore cannot be treated as strong inferential evidence on trending price levels. Accordingly, level correlations (`r = 0.99995, rho = 0.99981`) are reported strictly as a **descriptive continuity finding**, while formal inference operates on **stationary opening gaps** and **stationary return changes**:
+- **$H_0$ (Null Hypothesis):** After differencing to stationary returns (`Prev_Close_Return_Pct` vs. `Open_Return_Pct`), month-end close changes do not carry linearly into month-open returns ($\\beta_{\\text{HAC}} = 0$, zero block-permuted dependence), and opening gaps (`Open_Gap_Pct`) exhibit no bounded continuity relative to monthly return volatility.
+- **$H_1$ (Alternate Hypothesis):** Stationary month-over-month return continuity holds significantly under autocorrelation-robust Newey-West HAC, moving-block bootstrap, and block-permutation inference ($\\beta_{\\text{HAC}} > 0$), while month-boundary opening gaps remain small and stationary.
 #### 2. Perform an appropriate statistical test.
 """))
     cells.append(code("""
-h1_df = df[["Prev_Close", "Open"]].dropna()
-r_h1, p_h1_pearson = stats.pearsonr(h1_df["Prev_Close"], h1_df["Open"])
-rho_h1, p_h1_spearman = stats.spearmanr(h1_df["Prev_Close"], h1_df["Open"])
-print(f"Pearson r   = {r_h1:.6f}, p-value = {p_h1_pearson:.3e}")
-print(f"Spearman rho= {rho_h1:.6f}, p-value = {p_h1_spearman:.3e}")
-print("Decision:", "REJECT H0 (Significant correlation)" if p_h1_pearson < 0.05 else "FAIL TO REJECT H0")
+h1_stats = evaluate_h1_price_continuity(df, block_size=3, n_boot=2000, seed=42)
+
+print("=== H1: DESCRIPTIVE LEVEL CONTINUITY (NON-STATIONARY SERIES) ===")
+print(
+    f"Prev_Close vs Open (n={h1_stats['n_level_obs']}): "
+    f"Pearson r={h1_stats['level_pearson_r_descriptive']:.6f}, "
+    f"Spearman rho={h1_stats['level_spearman_rho_descriptive']:.6f} "
+    "(descriptive continuity only; naive i.i.d. level p-values omitted)"
+)
+
+print("\\n=== H1: STATIONARY OPENING-GAP & RETURN-SCALE INFERENCE ===")
+print(
+    f"Open Gap % ((Open_t - Close_{{t-1}})/Close_{{t-1}}): ADF={h1_stats['adf_open_gap_stat']:.4f} "
+    f"(p={h1_stats['adf_open_gap_pvalue']:.2e}), mean={h1_stats['open_gap_pct_mean']:+.4f}%, "
+    f"std={h1_stats['open_gap_pct_std']:.4f}% vs Close monthly return std={h1_stats['monthly_return_pct_std']:.4f}% "
+    f"({h1_stats['gap_to_monthly_variance_pct']:.2f}% of total monthly return variance)"
+)
+print(
+    f"Open Gap % Newey-West HAC (maxlags=3) SE={h1_stats['hac_open_gap_mean_se']:.4f}%, "
+    f"p={h1_stats['hac_open_gap_mean_pvalue']:.2e} | Block-Boot 95% CI={h1_stats['block_boot_open_gap_mean_95_ci']} | "
+    f"Prior-return spillover HAC p={h1_stats['hac_gap_on_prev_return_pvalue']:.4f}"
+)
+print(
+    f"Return Continuity (Prev_Close_Return % vs Open_Return %, n={h1_stats['n_return_obs']}): "
+    f"Open_Return ADF={h1_stats['adf_open_return_stat']:.4f} (p={h1_stats['adf_open_return_pvalue']:.2e}) | "
+    f"r={h1_stats['return_pearson_r']:.6f} (rho={h1_stats['return_spearman_rho']:.6f}), "
+    f"Block-Boot (b=3) 95% CI={h1_stats['block_boot_return_r_95_ci']}"
+)
+print(
+    f"Newey-West HAC OLS (Open_Return ~ Prev_Close_Return): slope={h1_stats['hac_return_slope']:.4f}, "
+    f"HAC SE={h1_stats['hac_return_se']:.4f}, t={h1_stats['hac_return_t']:.2f}, "
+    f"Block-Permutation (b=3, 2000 draws) p={h1_stats['block_perm_return_pvalue']:.4f}"
+)
+print("Decision:", "REJECT H0 under stationary HAC & block-permutation tests (return & gap continuity confirmed)" if h1_stats["block_perm_return_pvalue"] < 0.05 else "FAIL TO REJECT H0")
 """))
     cells.append(md("""
 ##### Which statistical test have you done to obtain P-Value?
-Both **Pearson's correlation test** (parametric linear correlation) and **Spearman's rank correlation test** (non-parametric monotonic correlation, robust to skewness).
-##### Why did you choose the specific statistical test?
-Because stock prices are right-skewed (`skew = 1.26`), pairing Pearson $r$ with rank-based Spearman $\\rho$ ensures the conclusion ($r = 0.999949, \\rho = 0.999812, p \\approx 0$) holds without relying on normality assumptions. We strongly **reject $H_0$**.
+1. **Descriptive Price-Level Check (Qualified):** `Pearson r = 0.999949` and `Spearman rho = 0.999812` describe empirical proximity along $y=x$ without claiming inferential $p$-values from non-stationary levels.
+2. **Stationary Opening-Gap Tests (`Open_Gap_Pct`):** ADF stationarity (`-10.44, p = 1.49e-18`), Newey-West HAC mean inference (`mean = +0.44%, SE = 0.0868%, p = 4.03e-7`), Moving Block Bootstrap (`b=3`, 95% CI `[+0.27%, +0.62%]`), and prior-return spillover HAC check (`beta = +0.0014, p = 0.8908`).
+3. **Stationary Return-Scale Continuity (`Open_Return_Pct` vs `Prev_Close_Return_Pct`):** ADF stationarity (`-11.66, p = 1.93e-21`), Moving Block Bootstrap (`b=3`, `r = 0.9953`, 95% CI `[0.9923, 0.9971]`), Newey-West HAC OLS (`slope = 1.0002, HAC SE = 0.0064, t = 155.24`), and **3-month Block Permutation Test (`2,000` draws, `p = 0.0005`)**.
+##### Why did you choose these statistical tests?
+Standard level correlations spuriously inflate test statistics on non-stationary trending prices (`Close` ADF $p = 0.3291$). Transforming the close-to-open transition into **stationary opening gaps (`std = 1.24%` = just `0.56%` of monthly close-return variance)** and **stationary month-over-month return changes**, then evaluating significance with **Newey-West HAC + Moving Block Bootstrap + Block Permutation**, provides defensible time-series inference preserving 3-month serial structure.
 """))
 
     cells.append(md("""
@@ -1105,6 +1184,15 @@ display(res_b)
 print("=== TRACK C: FIXED-TRAIN 1-MONTH-AHEAD FORECASTING (SORTED BY CV_RMSE) ===")
 print(f"Naive Persistence (Close_{{t-1}} -> Close_t): CV_RMSE={naive_cv_rmse:.4f} | Test={naive_metrics}")
 display(res_c)
+xgb_base_c = res_c.loc[res_c["Model"] == "XGBoost_Baseline"].iloc[0]
+print(
+    f"CV-Selected vs Non-Selected Baselines -> Selected Return_XGBoost_Tuned: "
+    f"CV_RMSE={res_c.iloc[0]['CV_RMSE']:.2f}, Test RMSE={res_c.iloc[0]['Test_RMSE']:.2f}, "
+    f"Test MAE={res_c.iloc[0]['Test_MAE']:.2f}, Test MAPE={res_c.iloc[0]['Test_MAPE_Pct']:.2f}% | "
+    f"Non-Selected XGBoost_Baseline: CV_RMSE={xgb_base_c['CV_RMSE']:.2f}, "
+    f"Test RMSE={xgb_base_c['Test_RMSE']:.2f}, Test MAE={xgb_base_c['Test_MAE']:.2f}, "
+    f"Test MAPE={xgb_base_c['Test_MAPE_Pct']:.2f}%"
+)
 print("=== TRACK C: EXPANDING WALK-FORWARD (ROLLING-ORIGIN) EVALUATION (35 TEST MONTHS) ===")
 display(wf_df)
 """))
@@ -1172,10 +1260,10 @@ sns.barplot(data=b_melt, x="Model", y="RMSE", hue="Split", palette=["#2ca02c", "
 axes[0].set_title("Track A Boosting: CV RMSE vs Test RMSE")
 axes[0].tick_params(axis="x", rotation=12)
 
-# Track C Walk-Forward (Rolling-Origin) RMSE comparison vs Naive Persistence & ARIMA(1,1,1)
+# Track C Walk-Forward (Rolling-Origin) RMSE comparison across ARIMA, Persistence, & ML
 sns.barplot(data=wf_df, x="WF_RMSE", y="Model", palette="viridis", ax=axes[1])
 axes[1].axvline(naive_metrics["RMSE"], color="red", linestyle="--", lw=1.5, label=f"Naive Persistence ({naive_metrics['RMSE']:.2f})")
-axes[1].set_title("Track C Walk-Forward Test RMSE: Naive & ARIMA Beat ML!")
+axes[1].set_title("Track C Walk-Forward RMSE: No Single Model Wins All Metrics")
 axes[1].set_xlabel("Walk-Forward Test RMSE (INR)")
 axes[1].legend(fontsize=8.5)
 fig.tight_layout()
@@ -1186,10 +1274,11 @@ plt.show()
 #### 1. Explain the ML Model used and it's performance using Evaluation metric Score Chart.
 - On **Track A (Estimation Only)**, raw-level `GradientBoosting_Tuned` (`CV_RMSE = 36.06`, Test RMSE **INR 20.78**) and `XGBoost_Tuned` (`CV_RMSE = 37.49`, Test RMSE **INR 27.50**) fail CV selection due to monotonic trend clamping.
 - On **Track C (Genuine 1-Month-Ahead Causal Forecasting)**:
-  - **Fixed-Train `CV_RMSE` Selection:** Reformulating the target into stationary log-returns (`LogReturnTargetRegressor`) lets **`Return_XGBoost_Tuned`** narrowly win training CV (**`CV_RMSE = 11.87`**, vs. Naive Persistence **`12.04`** and `Lasso_Tuned` **`12.45`**), yielding held-out **Test RMSE = INR 41.35, MAE = INR 25.41, $R^2 = 0.8927$, MAPE = 24.03%**.
-  - **Crucial Negative Finding vs. Naïve Persistence & Walk-Forward Evaluation:** On the held-out test set, **`Return_XGBoost_Tuned` (`₹41.35`) loses to Naïve Persistence (`₹39.35`, MAE `₹24.24`, MAPE `23.03%`) and Walk-Forward `ARIMA(1,1,1)` (`₹39.12`, MAPE `22.24%`)**. Even when ML models are retrained monthly in an **expanding walk-forward evaluation** (`WF_Return_Ridge` `₹40.55`, `WF_Return_XGBoost` `₹40.76`, `WF_Level_XGBoost` `₹39.17` with `MAPE 28.23%`), **none consistently beat Naïve Persistence or Walk-Forward `ARIMA(1,1,1)` across RMSE, MAE, and MAPE!** The narrow training-CV advantage does not carry over to the 2018–2020 crash horizon.
+  - **Fixed-Train `CV_RMSE` Selection:** Transforming the target into stationary log-returns (`LogReturnTargetRegressor`) lets **`Return_XGBoost_Tuned`** narrowly win training CV (**`CV_RMSE = 11.87`**, vs. `Return_Lasso_Tuned` **`11.95`**, Naive Persistence **`12.04`**, and `Lasso_Tuned` **`12.45`**), yielding held-out **Test RMSE = INR 41.35, MAE = INR 25.41, $R^2 = 0.8927$, MAPE = 24.03%**.
+  - **Transparency on Non-Selected Baselines & Precise Benchmark Verdict:** On the fixed test split, **CV-selected `Return_XGBoost_Tuned` (`₹41.35`) did not beat Naïve Persistence (`₹39.35`, MAE `₹24.24`, MAPE `23.03%`)**. Looking at the full `res_c` table, non-selected **`XGBoost_Baseline`** achieved a lower held-out test RMSE (`₹37.95`) and MAE (`₹23.40`), **but its training `CV_RMSE` was severely unstable (`54.54`, worst in the suite) and its test MAPE was worse (`26.26%` vs Persistence `23.03%`)**, confirming why CV selection rightly avoided selecting it post-hoc on test performance.
+  - **Expanding-Window Walk-Forward Trade-Offs (35 Test Months):** Under monthly walk-forward retraining, `WF_ARIMA(1,1,1)` achieves the best RMSE (`₹39.12`) and MAPE (`22.24%`), `Naive_Persistence` achieves the best MAE (`₹24.24`), and `WF_Level_XGBoost` achieves a marginally lower RMSE than persistence (`₹39.17` vs `₹39.35`) **but worse MAE (`₹25.75`) and worse MAPE (`28.23%`)**, while `WF_Return_XGBoost` (`₹40.76`) and `WF_Return_Ridge` (`₹40.55`) trail both. **Overall, no single model wins every metric and no ML approach demonstrated a consistent advantage across the walk-forward metrics.**
 #### 2. Business Impact of Evaluation Metrics
-- **CV_RMSE (Training Folds Only)** prevents selection bias on the held-out test set, while **Expanding Walk-Forward** reveals honestly that pure price-lag ML offers no reliable edge over a random-walk baseline during exogenous governance crises.
+- **CV_RMSE (Training Folds Only)** prevents selection bias even when non-selected baselines happen to score lower on one held-out metric (`XGBoost_Baseline` RMSE `₹37.95`), while **Expanding Walk-Forward** reveals honestly that pure price-lag ML offers no consistent edge over persistence/ARIMA during exogenous governance crises.
 """))
 
     cells.append(md("### Comprehensive Model Comparison & Final Selection"))
@@ -1268,7 +1357,7 @@ for label, yt, yp in [
 
 ### 2. Which ML models did you choose and what are the honest conclusions?
 - **Contemporaneous Estimation Champion (Track A — `Ridge_LogLog_Tuned`):** Ranked #1 on strict `TimeSeriesSplit` CV (`CV_RMSE = 5.23`), delivering **Test RMSE = INR 15.86**, **lowest Test MAE = INR 9.59**, **$R^2 = 0.9847$**, and **Test MAPE = 8.42%** (Moving Block Bootstrap 95% CI `[5.54%, 12.11%]`). **Important:** Track A uses same-month `[Open_t, High_t, Low_t]` and is strictly an estimation model—it **cannot** forecast next month ahead-of-time.
-- **Genuine 1-Month-Ahead Forecasting (Track C — `Return_XGBoost_Tuned` vs. Naïve Persistence):** `Return_XGBoost_Tuned` won strict training CV (`CV_RMSE = 11.87`), achieving held-out **Test RMSE = INR 41.35, MAE = INR 25.41, $R^2 = 0.8927$, MAPE = 24.03%**. **However, Naïve Persistence (`INR 39.35`, MAE `24.24`, MAPE `23.03%`) and Walk-Forward `ARIMA(1,1,1)` (`INR 39.12`, MAPE `22.24%`) remain stronger held-out forecasting benchmarks**—even under expanding walk-forward retraining (`WF_Return_XGBoost ₹40.76`). Thus, we explicitly do **not** claim ML superiority for 1-month-ahead forecasting without exogenous news/governance inputs.
+- **Genuine 1-Month-Ahead Forecasting (Track C — Precise Benchmark Verdict):** `Return_XGBoost_Tuned` won strict training CV (`CV_RMSE = 11.87`), achieving held-out **Test RMSE = INR 41.35, MAE = INR 25.41, $R^2 = 0.8927$, MAPE = 24.03%**, so **the CV-selected return-target model did not beat Naïve Persistence (`RMSE ₹39.35`, `MAE ₹24.24`, `MAPE 23.03%`) on the fixed test set**. While non-selected `XGBoost_Baseline` scored lower fixed-test RMSE (`₹37.95`) and MAE (`₹23.40`), its training `CV_RMSE` was far worse (`54.54`) and its test MAPE was worse (`26.26%`). Similarly, in expanding walk-forward evaluation (`WF_ARIMA(1,1,1)` best RMSE `₹39.12` & MAPE `22.24%`; `Naive_Persistence` best MAE `₹24.24`; `WF_Level_XGBoost` RMSE `₹39.17` vs worse MAE `₹25.75` & MAPE `28.23%`), **no single model wins every metric and no ML approach demonstrated a consistent advantage across walk-forward metrics** without exogenous news/governance inputs.
 """))
 
     cells.append(md("### 3. Explain the model which you have used and the feature importance using any model explainability tool?"))
@@ -1406,7 +1495,7 @@ print("Track A & Track C saved-model reload sanity checks PASSED.")
 ### Key Takeaways
 1. **Strict CV-Selected Contemporaneous Estimation (Track A — Estimation Only):** `Ridge_LogLog_Tuned` ranks #1 on `TimeSeriesSplit` CV (`CV_RMSE = 5.23`) and achieves **Test RMSE = INR 15.86, Test MAE = INR 9.59, $R^2 = 0.9847$, and MAPE = 8.42%** (Moving Block Bootstrap 95% CI: `[5.54%, 12.11%]`). Because Track A uses same-month `High_t` and `Low_t`, it **cannot** forecast future months ahead-of-time.
 2. **Multicollinearity Resolved (Track B):** Transforming raw OHLC (`VIF` 34.56–81.93) into `Mid_Price`, `HL_Range`, `Open_Position`, `Open_Gap`, and `Return_Volatility_3M` cuts every `VIF` below **1.80** while CV-selected `Lasso_Tuned` retains $R^2 = 0.9736$.
-3. **Genuine 1-Month-Ahead Causal Forecasting (Track C — Honest Random-Walk Finding):** While `Return_XGBoost_Tuned` marginally won training CV (`CV_RMSE = 11.87` vs. Naïve Persistence `12.04`), it achieved **Test RMSE = INR 41.35 ($R^2 = 0.8927$)** and **lost to Naïve Persistence (`INR 39.35`, MAE `24.24`, MAPE `23.03%`) and Walk-Forward `ARIMA(1,1,1)` (`INR 39.12`)**—even under expanding walk-forward retraining (`₹40.76`). Pure historical price lags do not beat random-walk persistence across exogenous fraud crashes.
+3. **Genuine 1-Month-Ahead Causal Forecasting (Track C — Precise Benchmark Finding):** The CV-selected `Return_XGBoost_Tuned` (`CV_RMSE = 11.87`, held-out `Test RMSE = INR 41.35`, `MAE = INR 25.41`, `MAPE = 24.03%`) **did not beat Naïve Persistence (`INR 39.35`, `MAE 24.24`, `MAPE 23.03%`) on the fixed test set**. Non-selected `XGBoost_Baseline` scored lower test RMSE (`INR 37.95`) and MAE (`INR 23.40`) only alongside much worse training `CV_RMSE = 54.54` and worse test `MAPE = 26.26%`. Across expanding walk-forward evaluation (`WF_ARIMA(1,1,1)` `₹39.12` RMSE / `22.24%` MAPE; `Naive_Persistence` `₹24.24` MAE; `WF_Level_XGBoost` `₹39.17` RMSE / `25.75` MAE / `28.23%` MAPE), **no ML approach demonstrated a consistent advantage across all walk-forward metrics** across exogenous fraud shocks.
 
 ### Proposed Operational Recommendations (Research Prototype)
 > *Note: This repository is a research prototype for educational and evaluation purposes, not a live financial service. The illustrative monitoring thresholds below are **proposed starting points requiring out-of-sample backtesting and risk-committee calibration** before deployment—not experimentally validated rules.*

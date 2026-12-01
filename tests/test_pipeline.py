@@ -17,6 +17,7 @@ from src.modeling import (
     build_next_month_feature_row,
     chronological_split,
     compute_regression_metrics,
+    evaluate_h1_price_continuity,
     evaluate_model_suite,
     forecast_next_month_close,
     load_model_artifact,
@@ -168,6 +169,16 @@ class TestYesBankPipeline(unittest.TestCase):
         )
         self.assertEqual(len(wf_dates), len(X_te))
         self.assertIn("Naive_Persistence", set(wf_df["Model"]))
+
+    def test_h1_stationary_continuity_and_hac(self) -> None:
+        h1 = evaluate_h1_price_continuity(self.df, block_size=3, n_boot=300, seed=42)
+        self.assertGreater(h1["level_pearson_r_descriptive"], 0.999)
+        self.assertLess(h1["adf_open_gap_pvalue"], 0.01)
+        self.assertLess(h1["adf_open_return_pvalue"], 0.01)
+        self.assertLess(h1["gap_to_monthly_variance_pct"], 2.0)
+        self.assertGreater(h1["block_boot_return_r_95_ci"][0], 0.98)
+        self.assertAlmostEqual(h1["hac_return_slope"], 1.0, delta=0.05)
+        self.assertLess(h1["block_perm_return_pvalue"], 0.01)
 
 
 if __name__ == "__main__":

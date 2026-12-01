@@ -23,6 +23,7 @@ from src.features import compute_vif, engineer_features, get_feature_sets
 from src.modeling import (
     chronological_split,
     compute_regression_metrics,
+    evaluate_h1_price_continuity,
     evaluate_model_suite,
     forecast_next_month_close,
     load_model_artifact,
@@ -44,10 +45,8 @@ def main() -> None:
     print("=== DATA AUDIT ===")
     print(json.dumps(audit, indent=2))
 
-    # Hypothesis Tests (Time-Series Aware + Exploratory Non-Parametric)
-    h1_df = df[["Prev_Close", "Open"]].dropna()
-    r_h1, p_h1 = stats.pearsonr(h1_df["Prev_Close"], h1_df["Open"])
-    rho_h1, p_rho_h1 = stats.spearmanr(h1_df["Prev_Close"], h1_df["Open"])
+    # Hypothesis Tests (Stationary + Time-Series Aware + Exploratory Non-Parametric)
+    h1_res = evaluate_h1_price_continuity(df, block_size=3, n_boot=2000, seed=42)
 
     pre_ret = df.loc[df["Post_Crisis_Flag"] == 0, "Monthly_Return_Pct"].dropna()
     post_ret = df.loc[df["Post_Crisis_Flag"] == 1, "Monthly_Return_Pct"].dropna()
@@ -70,7 +69,25 @@ def main() -> None:
     adf_logret = adfuller(np.log(df["Close"]).diff().dropna(), result_object=True)
 
     print("\n=== HYPOTHESIS TESTS ===")
-    print(f"H1 (Prev_Close vs Open): Pearson r={r_h1:.6f}, p={p_h1:.3e}; Spearman rho={rho_h1:.6f}, p={p_rho_h1:.3e}")
+    print(
+        f"H1 Descriptive (Level Close[n] vs Open[n+1], non-stationary levels): "
+        f"Pearson r={h1_res['level_pearson_r_descriptive']:.6f}, "
+        f"Spearman rho={h1_res['level_spearman_rho_descriptive']:.6f} "
+        "(descriptive continuity only; naive i.i.d. p-values omitted)"
+    )
+    print(
+        f"H1 Stationary Gap (Open_Gap_Pct): mean={h1_res['open_gap_pct_mean']:+.4f}%, "
+        f"std={h1_res['open_gap_pct_std']:.4f}% ({h1_res['gap_to_monthly_variance_pct']:.2f}% of Close return var), "
+        f"ADF p={h1_res['adf_open_gap_pvalue']:.2e}, HAC p={h1_res['hac_open_gap_mean_pvalue']:.2e}, "
+        f"BlockBoot95CI={h1_res['block_boot_open_gap_mean_95_ci']}, "
+        f"PriorReturnSpillover HAC p={h1_res['hac_gap_on_prev_return_pvalue']:.4f}"
+    )
+    print(
+        f"H1 Stationary Return Continuity (Open_Return vs Prev_Close_Return): "
+        f"ADF p={h1_res['adf_open_return_pvalue']:.2e}, r={h1_res['return_pearson_r']:.6f}, "
+        f"BlockBoot95CI={h1_res['block_boot_return_r_95_ci']}, HAC slope={h1_res['hac_return_slope']:.4f} "
+        f"(t={h1_res['hac_return_t']:.2f}), BlockPerm p={h1_res['block_perm_return_pvalue']:.4f}"
+    )
     print(f"H2 (Exploratory Regime Difference - MWU): Return U={u_ret:.1f}, p={p_h2_ret_mwu:.4f}; RelVol U={u_vol:.1f}, p={p_h2_vol_mwu:.3e}")
     print(f"H2 (Time-Series Aware HAC OLS): Return coef={hac_ret.params['Post_Crisis_Flag']:.4f}, p={hac_ret.pvalues['Post_Crisis_Flag']:.4f}; LogVol coef={hac_logvol.params['Post_Crisis_Flag']:.4f}, p={hac_logvol.pvalues['Post_Crisis_Flag']:.3e}")
     print(f"H3 (ADF Stationarity): Close ADF={adf_close.statistic:.4f}, p={adf_close.pvalue:.4f}; LogRet ADF={adf_logret.statistic:.4f}, p={adf_logret.pvalue:.3e}")
@@ -122,11 +139,22 @@ def main() -> None:
     print("\n=== TRACK C: EXPANDING WALK-FORWARD (ROLLING-ORIGIN) EVALUATION ===")
     print(wf_df.to_string(index=False))
     best_c_name = res_c.iloc[0]["Model"]
+    xgb_base_c = res_c.loc[res_c["Model"] == "XGBoost_Baseline"].iloc[0]
     ci_c = moving_block_bootstrap_ci(y_te_c, preds_c[best_c_name], block_size=3, n_boot=2000)
     print(f"CV-Selected Track C Forecaster: {best_c_name} | Block Bootstrap (b=3) 95% CI: {ci_c}")
-    print("NOTE: On held-out forecasting, Naive Persistence & Walk-Forward ARIMA(1,1,1) remain stronger benchmarks than ML models.")
+    print(
+        f"Non-Selected Baseline Highlight -> XGBoost_Baseline: CV_RMSE={xgb_base_c['CV_RMSE']:.2f}, "
+        f"Test RMSE={xgb_base_c['Test_RMSE']:.2f}, Test MAE={xgb_base_c['Test_MAE']:.2f}, "
+        f"Test MAPE={xgb_base_c['Test_MAPE_Pct']:.2f}%"
+    )
+    print(
+        "NOTE: CV-selected Return_XGBoost_Tuned (RMSE 41.35) did not beat Naive Persistence (RMSE 39.35, MAE 24.24, MAPE 23.03%) "
+        "on the fixed test set; non-selected XGBoost_Baseline had lower test RMSE/MAE (37.95/23.40) but severe CV_RMSE (54.54) and worse MAPE (26.26%). "
+        "In expanding walk-forward, WF_Level_XGBoost edges persistence slightly on RMSE (39.17 vs 39.35) with worse MAE/MAPE (25.75/28.23%); "
+        "no ML approach shows a consistent advantage across all metrics."
+    )
 
-    # Persist deployable artifacts for BOTH tasks clearly separated
+    # Persist reproducible artifacts for BOTH tasks clearly separated
     ohlc_path = save_model_artifact(
         models_a[best_a_name],
         root / "models" / "best_yes_bank_loglog_model.joblib",

@@ -140,7 +140,7 @@ def build_deck(fig_dir: Path, out_path: Path) -> None:
         ("Dataset Provenance & Scope", "185 historical monthly Yes Bank OHLC rows (Jul-2005 – Nov-2020) from project materials. Built as an educational/research prototype, not a live financial service."),
         ("Estimation vs. Forecasting", "Track A/B estimate Close_t from same-month [Open_t, High_t, Low_t] (NOT available ahead of month-end). Only Track C evaluates genuine 1-month-ahead forecasting from t-1..t-12 history."),
         ("Leakage-Free CV Selection", "Models are ranked exclusively via 5-fold TimeSeriesSplit CV_RMSE inside training data (Jul-05 – Oct-17), never on the held-out test set."),
-        ("Honest Forecasting Verdict", "On held-out 1-month forecasting (Track C), Naive Persistence (INR 39.35) & Walk-Forward ARIMA (INR 39.12) beat CV-selected ML (INR 41.35)."),
+        ("Honest Forecasting Verdict", "CV-selected Return_XGBoost_Tuned (INR 41.35) trails Naive Persistence (INR 39.35); no ML model consistently wins walk-forward metrics."),
     ], font_size=14)
     add_footer(s2, 2)
 
@@ -175,7 +175,7 @@ def build_deck(fig_dir: Path, out_path: Path) -> None:
     s5.shapes.add_picture(str(fig_dir / "08_prev_close_vs_next_open.png"), Inches(0.65), Inches(1.25), width=Inches(4.65))
     s5.shapes.add_picture(str(fig_dir / "10_crisis_regime_comparison.png"), Inches(5.85), Inches(1.35), width=Inches(6.95))
     add_bullets(s5, 0.55, 5.05, 12.2, 1.9, [
-        ("H1 (Close[n] vs Open[n+1])", "Pearson r = 0.99995, Spearman ρ = 0.99981 (p ≈ 0) -> REJECT H0. Month openings track prior closes nearly 1-to-1."),
+        ("H1 (Close[n] vs Open[n+1])", "Descriptive level continuity: r=0.99995, ρ=0.99981 (i.i.d. level p-values omitted). Stationary Open_Return~Prev_Close_Return HAC t=155.2, Block-Boot r CI [0.992, 0.997], Block-Perm p=0.0005; Open_Gap std=1.24% (ADF p=1.49e-18)."),
         ("H2 (HAC + Exploratory Regime Check)", "Newey-West HAC (maxlags=3) confirms negative return shift (-10.49 pp/mo, p=0.0118) & log-volatility jump (+0.879, p=7.97e-8), matching exploratory MWU (p=0.0058 & 1.35e-7) as exploratory regime evidence."),
         ("H3 (ADF Stationarity)", "Raw Close is non-stationary (p = 0.3291), whereas log-returns Δln(Close) are strongly stationary (ADF = -11.74, p = 1.29e-21)."),
     ], font_size=12)
@@ -218,13 +218,14 @@ def build_deck(fig_dir: Path, out_path: Path) -> None:
 
     # Slide 9: Track C Genuine 1-Month-Ahead Causal Forecasting
     s9 = prs.slides.add_slide(blank)
-    add_header(s9, "8. Track C: Genuine 1-Month-Ahead Forecasting (Walk-Forward vs. Naive Baseline)", "Honest finding: Naive Persistence & Walk-Forward ARIMA outperform ML on the held-out crash horizon")
+    add_header(s9, "8. Track C: Genuine 1-Month-Ahead Forecasting (Selected vs. Baselines & Walk-Forward)", "CV-selected ML did not beat Naive Persistence; no single model wins all walk-forward metrics")
     s9.shapes.add_picture(str(fig_dir / "19_model3_boosting_trackA_vs_trackC.png"), Inches(0.45), Inches(1.3), width=Inches(7.35))
     add_bullets(s9, 7.95, 1.35, 4.95, 5.4, [
-        ("Fixed-Train CV Winner: Return_XGBoost_Tuned", "Narrowly won CV_RMSE (11.87 vs Naive 12.04), yet scored Held-Out Test RMSE INR 41.35 (MAE 25.41, R² 0.8927, MAPE 24.03%)."),
-        ("Stronger Held-Out Benchmarks", "Naive Persistence (RMSE INR 39.35, MAE 24.24, MAPE 23.03%) & Walk-Forward ARIMA(1,1,1) (INR 39.12, MAPE 22.24%) beat ML on held-out forecasting."),
-        ("Consistent Walk-Forward ML Test", "Even when retrained monthly, WF_Return_XGBoost (40.76), WF_Return_Ridge (40.55), & WF_Level_XGBoost (39.17, MAPE 28.23%) offer no consistent edge over persistence."),
-    ], font_size=12.5)
+        ("CV-Selected vs. Naive (Fixed Split)", "Return_XGBoost_Tuned (CV 11.87 -> Test RMSE INR 41.35, MAE 25.41, MAPE 24.03%) did not beat Naive Persistence (RMSE 39.35, MAE 24.24, MAPE 23.03%)."),
+        ("Non-Selected Fixed Baselines", "Return_Lasso_Tuned: RMSE 40.80 (CV 11.95). XGBoost_Baseline: Test RMSE 37.95 & MAE 23.40, but worst CV_RMSE (54.54) & worse MAPE (26.26%)."),
+        ("Walk-Forward Metric Trade-Offs", "WF_ARIMA(1,1,1) leads RMSE (39.12) & MAPE (22.24%); Naive leads MAE (24.24); WF_Level_XGBoost (RMSE 39.17) trails on MAE (25.75) & MAPE (28.23%)."),
+        ("Consistent Conclusion", "No ML approach demonstrates a consistent advantage across all walk-forward metrics over persistence/ARIMA."),
+    ], font_size=12)
     add_footer(s9, 9)
 
     # Slide 10: Model Explainability (SHAP & Coefficients)
@@ -245,7 +246,7 @@ def build_deck(fig_dir: Path, out_path: Path) -> None:
         ("1. Separate Estimation from Forecasting & Keep Naive/ARIMA Baselines", "Use Track A solely for post-close/intra-month fair-value diagnostics; benchmark any Track C ML forecaster strictly against Naive Persistence & ARIMA."),
         ("2. Operationalize Volatility Signals With Calibration (Unvalidated Heuristic Starting Points)", "Track lagged Prev_HL_Pct_Range & Return_Volatility_3M at month start and running (High_so_far - Low_so_far)/Low_so_far mid-month. Illustrative thresholds (0.50 range ratio, 15% 3M MAPE drift) require backtesting & risk calibration—not proven optimal rules."),
         ("3. Pair Historical Prices with Exogenous Governance & News Signals", "Pure historical prices cannot foresee sudden corporate shocks (Sep-18 -46.6%); integrate RBI regulatory filings and news NLP sentiment."),
-        ("4. Research Prototype Scope & Reproducibility", "Verified by 5/5 unit tests (fail-fast validation, causality parity) and full execution log in outputs/reproducibility_log.txt."),
+        ("4. Research Prototype Scope & Reproducibility", "Verified by 6/6 unit tests (fail-fast validation, causality parity, stationary H1) and full execution log in outputs/reproducibility_log.txt."),
     ], font_size=13.5)
     add_footer(s11, 11)
 

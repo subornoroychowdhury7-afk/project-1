@@ -28,7 +28,10 @@ from sklearn.model_selection import (
 )
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, MinMaxScaler, StandardScaler
+from scipy import stats
+import statsmodels.api as sm
 from statsmodels.tsa.arima.model import ARIMA
+from statsmodels.tsa.stattools import adfuller
 from xgboost import XGBRegressor
 
 from src.features import engineer_features
@@ -589,6 +592,121 @@ def forecast_next_month_close(
         "predicted_close": round(pred_close, 2),
         "implied_return_pct": round(implied_ret, 2),
         "features_used": features,
+    }
+
+
+def evaluate_h1_price_continuity(
+    df: pd.DataFrame,
+    block_size: int = 3,
+    n_boot: int = 2000,
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Evaluate Hypothesis 1 (Close[n] vs Open[n+1]) using stationary gap and return inference.
+
+    Level correlations (Prev_Close vs Open) are returned strictly as descriptive
+    statistics because trending price levels violate i.i.d. correlation test
+    assumptions. Formal inference uses stationary opening gaps and month-over-month
+    return continuity with Newey-West HAC SEs, moving-block bootstrap CIs, and
+    moving-block permutation tests.
+    """
+    work = df.sort_values("Date").copy()
+    if "Prev_Close" not in work.columns:
+        work["Prev_Close"] = work["Close"].shift(1)
+    if "Monthly_Return_Pct" not in work.columns:
+        work["Monthly_Return_Pct"] = work["Close"].pct_change(fill_method=None) * 100.0
+
+    work["Open_Gap_Pct"] = ((work["Open"] - work["Prev_Close"]) / work["Prev_Close"]) * 100.0
+    work["Open_Return_Pct"] = work["Open"].pct_change(fill_method=None) * 100.0
+    work["Prev_Close_Return_Pct"] = work["Monthly_Return_Pct"].shift(1)
+
+    lvl_df = work[["Prev_Close", "Open"]].dropna()
+    level_r = float(stats.pearsonr(lvl_df["Prev_Close"], lvl_df["Open"]).statistic)
+    level_rho = float(stats.spearmanr(lvl_df["Prev_Close"], lvl_df["Open"]).statistic)
+
+    gap_series = work["Open_Gap_Pct"].dropna().to_numpy(dtype=float)
+    ret_df = work[["Prev_Close_Return_Pct", "Open_Return_Pct", "Open_Gap_Pct"]].dropna()
+    prev_ret = ret_df["Prev_Close_Return_Pct"].to_numpy(dtype=float)
+    open_ret = ret_df["Open_Return_Pct"].to_numpy(dtype=float)
+    monthly_ret_std = float(work["Monthly_Return_Pct"].dropna().std(ddof=1))
+
+    adf_gap = adfuller(gap_series, result_object=True)
+    adf_open_ret = adfuller(open_ret, result_object=True)
+
+    hac_gap = sm.OLS(gap_series, np.ones((len(gap_series), 1))).fit(
+        cov_type="HAC", cov_kwds={"maxlags": block_size}
+    )
+    hac_gap_mom = sm.OLS(ret_df["Open_Gap_Pct"], sm.add_constant(prev_ret)).fit(
+        cov_type="HAC", cov_kwds={"maxlags": block_size}
+    )
+    hac_ret = sm.OLS(open_ret, sm.add_constant(prev_ret)).fit(
+        cov_type="HAC", cov_kwds={"maxlags": block_size}
+    )
+
+    ret_pearson_r = float(stats.pearsonr(prev_ret, open_ret).statistic)
+    ret_spearman_rho = float(stats.spearmanr(prev_ret, open_ret).statistic)
+
+    rng = np.random.default_rng(seed)
+    n_g = len(gap_series)
+    n_r = len(prev_ret)
+    k_g = int(np.ceil(n_g / block_size))
+    k_r = int(np.ceil(n_r / block_size))
+    boot_gap_means = np.empty(n_boot, dtype=float)
+    boot_ret_r = np.empty(n_boot, dtype=float)
+    blocks = [np.arange(i, min(i + block_size, n_r)) for i in range(0, n_r, block_size)]
+    perm_exceed = 0
+
+    for idx_b in range(n_boot):
+        s_g = rng.integers(0, n_g - block_size + 1, size=k_g)
+        idx_g = np.concatenate([np.arange(s, s + block_size) for s in s_g])[:n_g]
+        boot_gap_means[idx_b] = float(np.mean(gap_series[idx_g]))
+
+        s_r = rng.integers(0, n_r - block_size + 1, size=k_r)
+        idx_r = np.concatenate([np.arange(s, s + block_size) for s in s_r])[:n_r]
+        boot_ret_r[idx_b] = float(np.corrcoef(prev_ret[idx_r], open_ret[idx_r])[0, 1])
+
+        perm_idx = np.concatenate([blocks[k] for k in rng.permutation(len(blocks))])
+        perm_r = float(np.corrcoef(prev_ret, open_ret[perm_idx])[0, 1])
+        if abs(perm_r) >= abs(ret_pearson_r):
+            perm_exceed += 1
+
+    gap_std = float(np.std(gap_series, ddof=1))
+    var_ratio_pct = ((gap_std ** 2) / (monthly_ret_std ** 2)) * 100.0
+    perm_p = float((perm_exceed + 1) / (n_boot + 1))
+
+    return {
+        "n_level_obs": int(len(lvl_df)),
+        "level_pearson_r_descriptive": round(level_r, 6),
+        "level_spearman_rho_descriptive": round(level_rho, 6),
+        "n_gap_obs": int(n_g),
+        "open_gap_pct_mean": round(float(np.mean(gap_series)), 4),
+        "open_gap_pct_median": round(float(np.median(gap_series)), 4),
+        "open_gap_pct_std": round(gap_std, 4),
+        "monthly_return_pct_std": round(monthly_ret_std, 4),
+        "gap_to_monthly_variance_pct": round(var_ratio_pct, 4),
+        "adf_open_gap_stat": round(float(adf_gap.statistic), 4),
+        "adf_open_gap_pvalue": float(adf_gap.pvalue),
+        "hac_open_gap_mean_se": round(float(np.asarray(hac_gap.bse)[0]), 4),
+        "hac_open_gap_mean_pvalue": float(np.asarray(hac_gap.pvalues)[0]),
+        "block_boot_open_gap_mean_95_ci": (
+            round(float(np.percentile(boot_gap_means, 2.5)), 4),
+            round(float(np.percentile(boot_gap_means, 97.5)), 4),
+        ),
+        "hac_gap_on_prev_return_beta": round(float(np.asarray(hac_gap_mom.params)[1]), 4),
+        "hac_gap_on_prev_return_pvalue": float(np.asarray(hac_gap_mom.pvalues)[1]),
+        "n_return_obs": int(n_r),
+        "adf_open_return_stat": round(float(adf_open_ret.statistic), 4),
+        "adf_open_return_pvalue": float(adf_open_ret.pvalue),
+        "return_pearson_r": round(ret_pearson_r, 6),
+        "return_spearman_rho": round(ret_spearman_rho, 6),
+        "block_boot_return_r_95_ci": (
+            round(float(np.percentile(boot_ret_r, 2.5)), 6),
+            round(float(np.percentile(boot_ret_r, 97.5)), 6),
+        ),
+        "hac_return_slope": round(float(np.asarray(hac_ret.params)[1]), 4),
+        "hac_return_se": round(float(np.asarray(hac_ret.bse)[1]), 4),
+        "hac_return_t": round(float(np.asarray(hac_ret.tvalues)[1]), 2),
+        "hac_return_pvalue": float(np.asarray(hac_ret.pvalues)[1]),
+        "block_perm_return_pvalue": round(perm_p, 6),
     }
 
 

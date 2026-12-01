@@ -4,11 +4,12 @@ $ .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 test_causal_features_at_and_after_mutation_plus_inference_parity (test_pipeline.TestYesBankPipeline.test_causal_features_at_and_after_mutation_plus_inference_parity) ... ok
 test_chronological_split_and_cv_sorted_selection (test_pipeline.TestYesBankPipeline.test_chronological_split_and_cv_sorted_selection) ... ok
 test_data_integrity_and_fail_fast_validation (test_pipeline.TestYesBankPipeline.test_data_integrity_and_fail_fast_validation) ... ok
+test_h1_stationary_continuity_and_hac (test_pipeline.TestYesBankPipeline.test_h1_stationary_continuity_and_hac) ... ok
 test_track_c_forecast_and_walk_forward_consistency (test_pipeline.TestYesBankPipeline.test_track_c_forecast_and_walk_forward_consistency) ... ok
 test_volatility_definitions_and_vif (test_pipeline.TestYesBankPipeline.test_volatility_definitions_and_vif) ... ok
 
 ----------------------------------------------------------------------
-Ran 5 tests in 7.743s
+Ran 6 tests in 7.388s
 
 OK
 
@@ -40,7 +41,9 @@ $ .\.venv\Scripts\python.exe run_experiments.py
 }
 
 === HYPOTHESIS TESTS ===
-H1 (Prev_Close vs Open): Pearson r=0.999949, p=0.000e+00; Spearman rho=0.999812, p=0.000e+00
+H1 Descriptive (Level Close[n] vs Open[n+1], non-stationary levels): Pearson r=0.999949, Spearman rho=0.999812 (descriptive continuity only; naive i.i.d. p-values omitted)
+H1 Stationary Gap (Open_Gap_Pct): mean=+0.4398%, std=1.2405% (0.56% of Close return var), ADF p=1.49e-18, HAC p=4.03e-07, BlockBoot95CI=(0.2682, 0.6199), PriorReturnSpillover HAC p=0.8908
+H1 Stationary Return Continuity (Open_Return vs Prev_Close_Return): ADF p=1.93e-21, r=0.995269, BlockBoot95CI=(0.99232, 0.997053), HAC slope=1.0002 (t=155.24), BlockPerm p=0.0005
 H2 (Exploratory Regime Difference - MWU): Return U=2825.0, p=0.0058; RelVol U=777.0, p=1.354e-07
 H2 (Time-Series Aware HAC OLS): Return coef=-10.4897, p=0.0118; LogVol coef=0.8788, p=7.967e-08
 H3 (ADF Stationarity): Close ADF=-1.9064, p=0.3291; LogRet ADF=-11.7391, p=1.286e-21
@@ -111,7 +114,8 @@ WF_Level_XGBoost(200,d=4,lr=0.05) 25.7528  39.1653 0.9037      28.2312
 WF_Return_XGBoost(50,d=2,lr=0.01) 25.0991  40.7635 0.8957      23.5346
       WF_Return_Lasso(alpha=0.01) 25.9234  40.8571 0.8953      23.9365
 CV-Selected Track C Forecaster: Return_XGBoost_Tuned | Block Bootstrap (b=3) 95% CI: {'RMSE_95_CI': (19.72, 60.76), 'MAE_95_CI': (14.57, 38.07), 'MAPE_95_CI': (16.62, 32.5)}
-NOTE: On held-out forecasting, Naive Persistence & Walk-Forward ARIMA(1,1,1) remain stronger benchmarks than ML models.
+Non-Selected Baseline Highlight -> XGBoost_Baseline: CV_RMSE=54.54, Test RMSE=37.95, Test MAE=23.40, Test MAPE=26.26%
+NOTE: CV-selected Return_XGBoost_Tuned (RMSE 41.35) did not beat Naive Persistence (RMSE 39.35, MAE 24.24, MAPE 23.03%) on the fixed test set; non-selected XGBoost_Baseline had lower test RMSE/MAE (37.95/23.40) but severe CV_RMSE (54.54) and worse MAPE (26.26%). In expanding walk-forward, WF_Level_XGBoost edges persistence slightly on RMSE (39.17 vs 39.35) with worse MAE/MAPE (25.75/28.23%); no ML approach shows a consistent advantage across all metrics.
 
 Saved Estimation Artifacts -> best_yes_bank_loglog_model.joblib, best_yes_bank_ohlc_model.joblib
 Saved Forecast Artifact   -> best_yes_bank_forecast_model.joblib

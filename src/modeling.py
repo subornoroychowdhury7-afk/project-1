@@ -155,7 +155,7 @@ def evaluate_model_suite(
         param_grid={"model__alpha": np.logspace(-4, 3, 25)},
         cv=tscv,
         scoring="neg_root_mean_squared_error",
-        n_jobs=-1,
+        n_jobs=1,
     )
     ridge_grid.fit(X_train, y_train)
     _record("Ridge_Tuned", ridge_grid.best_estimator_, "Tuned (GridSearchCV)")
@@ -168,7 +168,7 @@ def evaluate_model_suite(
         param_grid={"model__alpha": np.logspace(-2, 2, 20)},
         cv=tscv,
         scoring="neg_root_mean_squared_error",
-        n_jobs=-1,
+        n_jobs=1,
     )
     lasso_grid.fit(X_train, y_train)
     _record("Lasso_Tuned", lasso_grid.best_estimator_, "Tuned (GridSearchCV)")
@@ -184,7 +184,7 @@ def evaluate_model_suite(
         },
         cv=tscv,
         scoring="neg_root_mean_squared_error",
-        n_jobs=-1,
+        n_jobs=1,
     )
     enet_grid.fit(X_train, y_train)
     _record("ElasticNet_Tuned", enet_grid.best_estimator_, "Tuned (GridSearchCV)")
@@ -198,7 +198,7 @@ def evaluate_model_suite(
             param_grid={"regressor__model__alpha": np.logspace(-4, 2, 15)},
             cv=tscv,
             scoring="neg_root_mean_squared_error",
-            n_jobs=-1,
+            n_jobs=1,
         )
         log_ridge_grid.fit(X_train, y_train)
         _record(
@@ -210,11 +210,11 @@ def evaluate_model_suite(
     # 6. Random Forest Regressor (Baseline & Tuned)
     _record(
         "RandomForest_Baseline",
-        RandomForestRegressor(n_estimators=200, random_state=42, n_jobs=-1),
+        RandomForestRegressor(n_estimators=200, random_state=42, n_jobs=1),
         "Baseline",
     )
     rf_search = RandomizedSearchCV(
-        RandomForestRegressor(random_state=42, n_jobs=-1),
+        RandomForestRegressor(random_state=42, n_jobs=1),
         param_distributions={
             "n_estimators": [100, 200, 300, 500],
             "max_depth": [3, 5, 8, 12, None],
@@ -226,7 +226,7 @@ def evaluate_model_suite(
         cv=tscv,
         scoring="neg_root_mean_squared_error",
         random_state=42,
-        n_jobs=-1,
+        n_jobs=1,
     )
     rf_search.fit(X_train, y_train)
     _record("RandomForest_Tuned", rf_search.best_estimator_, "Tuned (RandomizedSearchCV)")
@@ -235,12 +235,12 @@ def evaluate_model_suite(
     _record(
         "XGBoost_Baseline",
         XGBRegressor(
-            n_estimators=200, learning_rate=0.05, max_depth=4, random_state=42, n_jobs=-1
+            n_estimators=200, learning_rate=0.05, max_depth=4, random_state=42, n_jobs=1
         ),
         "Baseline",
     )
     xgb_search = RandomizedSearchCV(
-        XGBRegressor(random_state=42, n_jobs=-1),
+        XGBRegressor(random_state=42, n_jobs=1),
         param_distributions={
             "n_estimators": [100, 200, 300, 400],
             "learning_rate": [0.01, 0.03, 0.05, 0.1],
@@ -254,7 +254,7 @@ def evaluate_model_suite(
         cv=tscv,
         scoring="neg_root_mean_squared_error",
         random_state=42,
-        n_jobs=-1,
+        n_jobs=1,
     )
     xgb_search.fit(X_train, y_train)
     _record("XGBoost_Tuned", xgb_search.best_estimator_, "Tuned (RandomizedSearchCV)")
@@ -270,7 +270,7 @@ def evaluate_model_suite(
         },
         cv=tscv,
         scoring="neg_root_mean_squared_error",
-        n_jobs=-1,
+        n_jobs=1,
     )
     gbr_grid.fit(X_train, y_train)
     _record("GradientBoosting_Tuned", gbr_grid.best_estimator_, "Tuned (GridSearchCV)")

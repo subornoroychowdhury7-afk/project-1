@@ -50,7 +50,7 @@
 > - **`Ridge_Tuned`** achieved the lowest absolute error with a **Test RMSE of 15.82 rupees**, **MAE of 9.78 rupees**, and **$R^2$ of 0.9848**.
 > - **`Ridge_LogLog_Tuned`** matched that $R^2$ at **0.9847** while delivering the **lowest MAE (9.59 rupees)** and cutting **Test MAPE by 29% relatively—from 11.88% down to 8.42%**.
 >
-> Why did Gradient Boosting (RMSE 20.78), Random Forest (21.44), and XGBoost (27.10) trail behind? Because decision trees cannot extrapolate smoothly above the maximum target seen in training—361.96 rupees—and therefore hit an artificial ceiling during the 2018 peak."
+> Why did Gradient Boosting (RMSE 20.78), Random Forest (21.44), and XGBoost (27.47) trail behind? Because decision trees cannot extrapolate smoothly above the maximum target seen in training—361.96 rupees—and therefore hit an artificial ceiling during the 2018 peak."
 
 ---
 
@@ -60,7 +60,7 @@
 ---
 
 ### Slide 9 — Track C: Purely Causal 1-Month-Ahead Forecasting (~35 seconds)
-> "To directly answer whether classical time-series models or ML lag models can forecast through fraud shocks, we built **Track C**, which removes current-month `Open`, `High`, and `Low` and uses only `t-1` through `t-12` historical lags and moving averages. Here, **`XGBoost_Tuned`** leads with a **Test RMSE of 36.81 rupees** ($R^2$ = 0.9150), outperforming both a **rolling 1-step `ARIMA(1,1,1)` model (RMSE 39.12 rupees)** and the naive persistence baseline (`Close_{t-1}`, RMSE 39.35). However, the jump in error from 15.82 to 36.81 rupees proves an essential domain truth: sudden corporate-governance shocks—like the 46.6% single-month drop in September 2018—are exogenous events that historical prices alone cannot anticipate."
+> "To directly answer whether classical time-series models or ML lag models can forecast through fraud shocks, we built **Track C**, which removes current-month `Open`, `High`, and `Low` and uses only `t-1` through `t-12` historical lags and moving averages. Here, **`XGBoost`** leads with a **Test RMSE of 37.12 rupees** ($R^2$ = 0.9136; tuned 37.85), outperforming both a **rolling 1-step `ARIMA(1,1,1)` model (RMSE 39.12 rupees)** and the naive persistence baseline (`Close_{t-1}`, RMSE 39.35). However, the jump in error from 15.82 to 37.12 rupees proves an essential domain truth: sudden corporate-governance shocks—like the 46.6% single-month drop in September 2018—are exogenous events that historical prices alone cannot anticipate."
 
 ---
 

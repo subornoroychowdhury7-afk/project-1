@@ -200,7 +200,7 @@ def build_deck(fig_dir: Path, out_path: Path) -> None:
     add_bullets(s7, 7.95, 1.4, 4.95, 5.4, [
         ("Ridge_Tuned (#1 RMSE)", "Test RMSE: INR 15.82 | MAE: INR 9.78 | R²: 0.9848 | MAPE: 11.88%."),
         ("Ridge_LogLog_Tuned (#1 MAPE)", "Test RMSE: INR 15.86 | MAE: INR 9.59 | R²: 0.9847 | MAPE: 8.42% (29% lower relative error!)."),
-        ("Why Trees Trailed", "GradientBoosting (INR 20.78), RandomForest (INR 21.44), and XGBoost (INR 27.10) cannot extrapolate smoothly above training max (INR 361.96) and overfit train folds."),
+        ("Why Trees Trailed", "GradientBoosting (INR 20.78), RandomForest (INR 21.44), and XGBoost (INR 27.47) cannot extrapolate smoothly above training max (INR 361.96) and overfit train folds."),
     ], font_size=13.5)
     add_footer(s7, 7)
 
@@ -220,7 +220,7 @@ def build_deck(fig_dir: Path, out_path: Path) -> None:
     add_header(s9, "8. Answering the Core Question: Purely Causal 1-Month Forecasting (Track C)", "When current-month High/Low are unknown, XGBoost beats ARIMA(1,1,1) & Naive Persistence")
     s9.shapes.add_picture(str(fig_dir / "19_model3_boosting_trackA_vs_trackC.png"), Inches(0.45), Inches(1.3), width=Inches(7.35))
     add_bullets(s9, 7.95, 1.4, 4.95, 5.4, [
-        ("Track C Winner: XGBoost_Tuned", "Using only t-1..t-12 lags & MAs, XGBoost achieves Test RMSE INR 36.81 (R² = 0.9150), beating Rolling ARIMA(1,1,1) (RMSE INR 39.12, R²=0.9040) & Naive Persistence (INR 39.35)."),
+        ("Track C Winner: XGBoost", "Using only t-1..t-12 lags & MAs, XGBoost achieves Test RMSE INR 37.12 (R² = 0.9136; Tuned 37.85), beating Rolling ARIMA(1,1,1) (RMSE INR 39.12, R²=0.9040) & Naive Persistence (INR 39.35)."),
         ("Track B (Decollinearized)", "Low-VIF features (VIF < 2.15) yield Lasso_Tuned RMSE INR 20.61 (R² = 0.9741) — clear attribution with modest precision trade-off."),
         ("Governance Shock Reality", "Sudden drops like Sep 2018 (-46.6%) and Apr 2019 (-38.9%) arise from external regulatory/fraud announcements absent from price lags."),
     ], font_size=13.5)

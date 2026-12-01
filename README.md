@@ -20,11 +20,11 @@ Chronological 80/20 split (`Train: Jul-2005 – Oct-2017 [148 rows]` | `Test: No
 | `ElasticNet_Tuned` | 10.4957 | 16.0403 | 0.9843 | 0.9829 | 12.51% |
 | `GradientBoosting_Tuned` | 11.8431 | 20.7766 | 0.9737 | 0.9713 | 13.31% |
 | `RandomForest_Tuned` | 15.3990 | 21.4410 | 0.9720 | 0.9695 | 19.87% |
-| `XGBoost_Tuned` | 14.8039 | 27.1023 | 0.9553 | 0.9512 | 13.07% |
+| `XGBoost_Tuned` | 15.1564 | 27.4655 | 0.9541 | 0.9499 | 13.78% |
 
 ### Additional Benchmarks & Diagnostics
 - **Track B (Decollinearized OHLC + Lags, all VIF < 2.15):** `Lasso_Tuned` achieves **Test RMSE = INR 20.61** ($R^2 = 0.9741$).
-- **Track C (Purely Causal 1-Month-Ahead Forecasting — No Current-Month High/Low):** **`XGBoost_Tuned`** achieves **Test RMSE = INR 36.81** ($R^2 = 0.9150$), beating both **Rolling 1-Step `ARIMA(1,1,1)` (`RMSE = INR 39.12`, $R^2 = 0.9040$)** and **Naive Persistence (`RMSE = INR 39.35`, $R^2 = 0.9028$)**.
+- **Track C (Purely Causal 1-Month-Ahead Forecasting — No Current-Month High/Low):** **`XGBoost_Baseline`** achieves **Test RMSE = INR 37.12** ($R^2 = 0.9136$) and `XGBoost_Tuned` achieves **Test RMSE = INR 37.85** ($R^2 = 0.9101$), beating both **Rolling 1-Step `ARIMA(1,1,1)` (`RMSE = INR 39.12`, $R^2 = 0.9040$)** and **Naive Persistence (`RMSE = INR 39.35`, $R^2 = 0.9028$)**.
 - **Hypothesis Testing:**
   - `Close(n)` vs `Open(n+1)`: Pearson $r = 0.99995$, Spearman $\rho = 0.99981$ ($p \approx 0$).
   - Pre- vs Post-Sep 2018 Crisis: Median return fell `+2.85% -> -8.49%` (Mann-Whitney $p = 0.0058$) while relative intra-month volatility `(High - Low) / Low` jumped **4.4x** (`0.242 -> 1.056`, $p = 1.35 \times 10^{-7}$).
@@ -66,7 +66,10 @@ yes-bank/
 python -m venv .venv
 .\.venv\Scripts\pip.exe install -r requirements.txt
 
-# 2. Run end-to-end experiments & verification
+# 2. Run automated unit tests (data audit, zero-leakage features, VIF, chronological split)
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+
+# 3. Run end-to-end experiments & verification
 .\.venv\Scripts\python.exe run_experiments.py
 ```
 

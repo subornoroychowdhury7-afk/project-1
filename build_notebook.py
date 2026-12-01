@@ -52,7 +52,7 @@ Following the project architecture, the workflow progresses through six discipli
 5. **Multi-Track Modeling & Hyperparameter Tuning:** Systematic benchmarking with `TimeSeriesSplit` cross-validation across Linear, Ridge, Lasso, ElasticNet, Log-Log Ridge, Random Forest, Gradient Boosting, and XGBoost on three experimental tracks: **Track A (Base OHLC)**, **Track B (Decollinearized Features)**, and **Track C (Purely Causal 1-Month-Ahead Forecasting without current-month Open/High/Low)**.
 6. **Explainability & Deployment Readiness:** SHAP and standardized-coefficient interpretability, residual diagnostics, bootstrap 95% confidence intervals, `joblib` serialization, and unseen-data reload verification.
 
-**Headline Results:** On Track A, **`Ridge_Tuned`** achieves **Test RMSE = INR 15.82**, **MAE = INR 9.78**, **$R^2 = 0.9848$**, and **`Ridge_LogLog_Tuned`** reduces percentage error (**MAPE**) by **29% relatively** from **11.88% down to 8.42%** (**MAE = INR 9.59**, **$R^2 = 0.9847$**). Crucially, tree ensembles underperform linear regularized models on Track A (`XGBoost_Tuned` RMSE = INR 27.10) due to inability to extrapolate smoothly above training price ceilings and overfitting. On purely causal 1-month-ahead forecasting (Track C), `XGBoost_Tuned` beats the naive persistence baseline (**RMSE INR 36.81 vs INR 39.35**, $R^2 = 0.9150$), proving that while historical lags capture momentum, sudden governance shocks require external news/fundamental signals.
+**Headline Results:** On Track A, **`Ridge_Tuned`** achieves **Test RMSE = INR 15.82**, **MAE = INR 9.78**, **$R^2 = 0.9848$**, and **`Ridge_LogLog_Tuned`** reduces percentage error (**MAPE**) by **29% relatively** from **11.88% down to 8.42%** (**MAE = INR 9.59**, **$R^2 = 0.9847$**). Crucially, tree ensembles underperform linear regularized models on Track A (`XGBoost_Tuned` RMSE = INR 27.47) due to inability to extrapolate smoothly above training price ceilings and overfitting. On purely causal 1-month-ahead forecasting (Track C), `XGBoost_Baseline` (`RMSE INR 37.12`, $R^2 = 0.9136$) and `XGBoost_Tuned` (`RMSE INR 37.85`, $R^2 = 0.9101$) beat both Rolling `ARIMA(1,1,1)` (**INR 39.12**) and naive persistence (**INR 39.35**), proving that while historical lags capture momentum, sudden governance shocks require external news/fundamental signals.
 """))
 
     cells.append(md("""
@@ -1174,10 +1174,10 @@ plt.show()
 """))
     cells.append(md("""
 #### 1. Explain the ML Model used and it's performance using Evaluation metric Score Chart.
-- On **Track A (OHLC)**, `GradientBoosting_Tuned` achieves Test RMSE **INR 20.78** ($R^2 = 0.9737$) and `XGBoost_Tuned` achieves Test RMSE **INR 27.10** ($R^2 = 0.9553$) despite near-zero `Train_RMSE` (**INR 1.08**)—a classic signature of tree overfitting + boundary clamping on continuous linear price manifolds.
-- Conversely, on **Track C (Purely Causal 1-Month-Ahead Forecasting without current month Open/High/Low)**, **`XGBoost_Tuned` is the #1 model**, achieving **Test RMSE = INR 36.81** ($R^2 = 0.9150$) and **beating both Classical Rolling `ARIMA(1,1,1)` (RMSE INR 39.12, $R^2 = 0.9040$) and the Naive Persistence baseline (`Close_{t-1}`, RMSE INR 39.35, $R^2 = 0.9028$)**!
+- On **Track A (OHLC)**, `GradientBoosting_Tuned` achieves Test RMSE **INR 20.78** ($R^2 = 0.9737$) and `XGBoost_Tuned` achieves Test RMSE **INR 27.47** ($R^2 = 0.9541$) despite near-zero `Train_RMSE` (**INR 1.05**)—a classic signature of tree overfitting + boundary clamping on continuous linear price manifolds.
+- Conversely, on **Track C (Purely Causal 1-Month-Ahead Forecasting without current month Open/High/Low)**, **`XGBoost_Baseline` (Test RMSE = INR 37.12, $R^2 = 0.9136$)** and **`XGBoost_Tuned` (Test RMSE = INR 37.85, $R^2 = 0.9101$)** lead the benchmark, **beating both Classical Rolling `ARIMA(1,1,1)` (RMSE INR 39.12, $R^2 = 0.9040$) and the Naive Persistence baseline (`Close_{t-1}`, RMSE INR 39.35, $R^2 = 0.9028$)**!
 #### 2. Cross-Validation & Hyperparameter Tuning / Improvement Check
-`RandomizedSearchCV` (25 iterations, `TimeSeriesSplit(n_splits=5)`) over tree depth, learning rate, subsampling, and L1/L2 leaf regularization improved Track C `XGBoost_Tuned` over baseline (`RMSE 37.12 -> 36.81`), whereas on Track A tree models still trailed linear models due to out-of-range extrapolation limits.
+`RandomizedSearchCV` (25 iterations, `TimeSeriesSplit(n_splits=5)`) over tree depth, learning rate, subsampling, and L1/L2 leaf regularization highlights an insightful non-stationary regime phenomenon: because the 2006–2017 CV folds were predominantly bullish, CV-selected parameters fit the pre-crisis slope more tightly (`Train RMSE 1.17` vs `1.26`), whereas the simpler `XGBoost_Baseline` generalized marginally better across the post-2018 collapse (`Test RMSE 37.12` vs `37.85`). On Track A, tree models still trailed linear models due to out-of-range extrapolation limits.
 #### 3. Business Impact of Evaluation Metrics
 - **RMSE (INR)** penalizes large rupee-value forecast misses (critical during sharp INR 160+ crashes like Sep 2018).
 - **MAE (INR)** gives linear average error per share for routine portfolio valuation.
@@ -1257,7 +1257,7 @@ We prioritized **RMSE**, **MAE**, **MAPE**, and **Adjusted $R^2$**:
 We recommend a **dual-profile production pairing** from the regularized linear family:
 - **Primary Model (`Ridge_Tuned`):** Lowest absolute error (**Test RMSE = INR 15.82**, **$R^2 = 0.9848$**, **Adj $R^2 = 0.9834$**), zero extrapolation ceiling, instantaneous sub-millisecond inference.
 - **Scale-Fair Companion (`Ridge_LogLog_Tuned`):** Virtually identical $R^2$ (**0.9847**) and RMSE (**INR 15.86**), with **lowest MAE (INR 9.59)** and **29% lower MAPE (8.42% vs 11.88%)** across post-crash low prices.
-- For **1-month-ahead pure forecasting** (when current-month High/Low are unknown), **`XGBoost_Tuned` (Track C)** outperforms naive persistence (**RMSE INR 36.81 vs INR 39.35**).
+- For **1-month-ahead pure forecasting** (when current-month High/Low are unknown), **`XGBoost_Baseline` / `XGBoost_Tuned` (Track C)** outperform Rolling `ARIMA(1,1,1)` (`RMSE 39.12`) and naive persistence (**RMSE INR 37.12 / 37.85 vs INR 39.35**).
 """))
 
     cells.append(md("### 3. Explain the model which you have used and the feature importance using any model explainability tool?"))
@@ -1366,9 +1366,9 @@ print("Deployment sanity check PASSED.")
 # **Conclusion & Practical Business Recommendations**
 
 ### Key Takeaways
-1. **Intra-Month Estimation Accuracy:** Regularized linear models (`Ridge_Tuned`, **RMSE INR 15.82, $R^2=0.9848$**) and scale-stabilized **`Ridge_LogLog_Tuned`** (**MAE INR 9.59, MAPE 8.42%, $R^2=0.9847$**) decisively outperform Random Forest (`RMSE INR 21.44`) and XGBoost (`RMSE INR 27.10`) on chronological out-of-sample OHLC regression because linear models extrapolate smoothly without tree-boundary clamping.
+1. **Intra-Month Estimation Accuracy:** Regularized linear models (`Ridge_Tuned`, **RMSE INR 15.82, $R^2=0.9848$**) and scale-stabilized **`Ridge_LogLog_Tuned`** (**MAE INR 9.59, MAPE 8.42%, $R^2=0.9847$**) decisively outperform Random Forest (`RMSE INR 21.44`) and XGBoost (`RMSE INR 27.47`) on chronological out-of-sample OHLC regression because linear models extrapolate smoothly without tree-boundary clamping.
 2. **Multicollinearity Resolved:** Base OHLC features exhibit severe multicollinearity (`VIF` 34.56–81.93). Transforming into `Mid_Price`, `HL_Range`, `Open_Position`, `Open_Gap`, and `Volatility_3M` cuts every `VIF` below **2.15** while retaining $R^2 = 0.9741$ (`Lasso_Tuned`).
-3. **Why Pure Time-Series Lag Models Struggled in 2018:** On causal 1-month-ahead forecasting without current-month High/Low (`Track C`), `XGBoost_Tuned` beats naive persistence (**RMSE INR 36.81 vs INR 39.35**, $R^2 = 0.9150$), but exogenous corporate-governance shocks (Sep 2018 `-46.6%` drop, Apr 2019 `-38.9%` drop) cannot be foreseen from historical prices alone.
+3. **Why Pure Time-Series Lag Models Struggled in 2018:** On causal 1-month-ahead forecasting without current-month High/Low (`Track C`), `XGBoost_Baseline` (`RMSE INR 37.12`, $R^2 = 0.9136$) beats Rolling `ARIMA(1,1,1)` (**INR 39.12**) and naive persistence (**INR 39.35**), but exogenous corporate-governance shocks (Sep 2018 `-46.6%` drop, Apr 2019 `-38.9%` drop) cannot be foreseen from historical prices alone.
 
 ### Practical Recommendations
 - **Deploy `Ridge_LogLog_Tuned` for Multi-Scale Valuation & Risk Monitoring:** Use Log-Log Ridge whenever stock prices span wide valuation regimes so low-priced recovery phases (INR 10–30) retain tight percentage accuracy (`8.42% MAPE`).

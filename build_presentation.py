@@ -154,7 +154,8 @@ def build_deck(fig_dir: Path, out_path: Path) -> None:
         ("Strict Chronological Split", "Train: Jul-2005 to Oct-2017 (148 rows, 80%). Test: Nov-2017 to Nov-2020 (37 rows, 20%) — spanning the full 2018 peak & crash."),
         ("Leakage Prevention", "TimeSeriesSplit (5-fold) CV; StandardScaler & log1p fitted strictly inside sklearn Pipelines on training folds only."),
     ], font_size=13.5)
-    s3.shapes.add_picture(str(fig_dir / "01_closing_price_timeline.png"), Inches(6.55), Inches(1.4), width=Inches(6.25))
+    s3.shapes.add_picture(str(fig_dir / "01_closing_price_timeline.png"), Inches(6.55), Inches(1.3), width=Inches(6.25))
+    s3.shapes.add_picture(str(fig_dir / "16b_underwater_drawdown.png"), Inches(6.55), Inches(4.05), width=Inches(6.25))
     add_footer(s3, 3)
 
     # Slide 4: Candlestick & Moving Averages
@@ -162,18 +163,18 @@ def build_deck(fig_dir: Path, out_path: Path) -> None:
     add_header(s4, "3. Price Action & Trend Structure: Candlestick & Moving Averages", "Visualizing accumulation (2014-2018) and the post-September 2018 death cross")
     s4.shapes.add_picture(str(fig_dir / "02_monthly_candlestick.png"), Inches(0.45), Inches(1.25), width=Inches(6.15))
     s4.shapes.add_picture(str(fig_dir / "03_moving_averages.png"), Inches(6.75), Inches(1.25), width=Inches(6.15))
-    add_bullets(s4, 0.55, 4.7, 12.2, 2.2, [
+    add_bullets(s4, 0.55, 4.4, 12.2, 2.3, [
         ("Candlestick Signal", "Elongated bearish bodies & extreme wicks emerge in Sep 2018 (HL_Range = INR 183.85) and Apr 2019, marking panic liquidation."),
         ("Moving Average Regime", "3M MA crossed decisively below 6M and 12M MAs in late 2018, confirming a structural multi-year bear market."),
-    ], font_size=13.5)
+    ], font_size=14)
     add_footer(s4, 4)
 
     # Slide 5: Hypothesis Testing Results
     s5 = prs.slides.add_slide(blank)
     add_header(s5, "4. Statistical Hypothesis Testing (α = 0.05)", "Validating price continuity, governance shock impact, and stationarity")
-    s5.shapes.add_picture(str(fig_dir / "08_prev_close_vs_next_open.png"), Inches(0.5), Inches(1.3), width=Inches(5.3))
-    s5.shapes.add_picture(str(fig_dir / "10_crisis_regime_comparison.png"), Inches(6.0), Inches(1.35), width=Inches(6.85))
-    add_bullets(s5, 0.55, 5.25, 12.2, 1.8, [
+    s5.shapes.add_picture(str(fig_dir / "08_prev_close_vs_next_open.png"), Inches(0.65), Inches(1.25), width=Inches(4.65))
+    s5.shapes.add_picture(str(fig_dir / "10_crisis_regime_comparison.png"), Inches(5.85), Inches(1.35), width=Inches(6.95))
+    add_bullets(s5, 0.55, 5.05, 12.2, 1.9, [
         ("H1 (Close[n] vs Open[n+1])", "Pearson r = 0.99995, Spearman ρ = 0.99981 (p ≈ 0) -> REJECT H0. Month opening prices anchor tightly to prior close."),
         ("H2 (Sep-2018 Governance Shock)", "Monthly return median dropped +2.85% -> -8.49% (Mann-Whitney p = 0.0058); relative range jumped 4.4x (0.242 -> 1.056, p = 1.35e-7) -> REJECT H0."),
         ("H3 (ADF Stationarity)", "Raw Close is non-stationary (p = 0.3291), whereas log-returns Δln(Close) are strongly stationary (ADF = -11.74, p = 1.29e-21)."),
@@ -182,13 +183,14 @@ def build_deck(fig_dir: Path, out_path: Path) -> None:
 
     # Slide 6: Multicollinearity & Target Conditioning
     s6 = prs.slides.add_slide(blank)
-    add_header(s6, "5. Feature Engineering: Resolving Multicollinearity & Target Skew", "Slashing max VIF from 81.93 to 2.14 and normalizing target skewness from +1.26 to +0.02")
+    add_header(s6, "5. Feature Engineering: Resolving Multicollinearity & Target Skew", "Slashing max VIF from 81.93 to 2.14, comparing scalers, and normalizing target skew")
     s6.shapes.add_picture(str(fig_dir / "16_vif_multicollinearity.png"), Inches(0.45), Inches(1.3), width=Inches(6.25))
     s6.shapes.add_picture(str(fig_dir / "05_target_conditioning_log1p.png"), Inches(6.8), Inches(1.3), width=Inches(6.1))
-    add_bullets(s6, 0.55, 4.65, 12.2, 2.3, [
+    add_bullets(s6, 0.55, 4.15, 12.2, 2.7, [
         ("Multicollinearity (VIF)", "Raw Open (81.93), High (79.20), and Low (34.56) are highly collinear (r > 0.97). Engineered decollinearized set reduces all VIFs < 2.15."),
+        ("StandardScaler vs MinMaxScaler", "On Ridge(0.1), StandardScaler achieves Test RMSE INR 15.82 (R²=0.9848) vs MinMaxScaler RMSE INR 21.47 (R²=0.9719), avoiding penalty distortion on out-of-range test highs."),
         ("Log-Log Conditioning", "Raw Close spans 37x (INR 9.98–367.90, skew +1.26). Log1p(Close) yields skew +0.02; pairing log1p inputs + target preserves linearity across scales."),
-    ], font_size=13.5)
+    ], font_size=13)
     add_footer(s6, 6)
 
     # Slide 7: Track A Results (OHLC Regression)
@@ -215,10 +217,10 @@ def build_deck(fig_dir: Path, out_path: Path) -> None:
 
     # Slide 9: Track C Causal 1-Month-Ahead Forecasting
     s9 = prs.slides.add_slide(blank)
-    add_header(s9, "8. Answering the Core Question: Purely Causal 1-Month Forecasting (Track C)", "When current-month High/Low are unknown, XGBoost beats Naive Persistence — but exogenous shocks remain unforecastable")
+    add_header(s9, "8. Answering the Core Question: Purely Causal 1-Month Forecasting (Track C)", "When current-month High/Low are unknown, XGBoost beats ARIMA(1,1,1) & Naive Persistence")
     s9.shapes.add_picture(str(fig_dir / "19_model3_boosting_trackA_vs_trackC.png"), Inches(0.45), Inches(1.3), width=Inches(7.35))
     add_bullets(s9, 7.95, 1.4, 4.95, 5.4, [
-        ("Track C Winner: XGBoost_Tuned", "Using only t-1..t-12 lags & MAs, XGBoost achieves Test RMSE INR 36.81 (R² = 0.9150), beating Naive Persistence (Close[t-1] RMSE INR 39.35)."),
+        ("Track C Winner: XGBoost_Tuned", "Using only t-1..t-12 lags & MAs, XGBoost achieves Test RMSE INR 36.81 (R² = 0.9150), beating Rolling ARIMA(1,1,1) (RMSE INR 39.12, R²=0.9040) & Naive Persistence (INR 39.35)."),
         ("Track B (Decollinearized)", "Low-VIF features (VIF < 2.15) yield Lasso_Tuned RMSE INR 20.61 (R² = 0.9741) — clear attribution with modest precision trade-off."),
         ("Governance Shock Reality", "Sudden drops like Sep 2018 (-46.6%) and Apr 2019 (-38.9%) arise from external regulatory/fraud announcements absent from price lags."),
     ], font_size=13.5)

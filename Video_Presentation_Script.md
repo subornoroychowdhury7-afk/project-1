@@ -60,7 +60,7 @@
 ---
 
 ### Slide 9 — Track C: Purely Causal 1-Month-Ahead Forecasting (~35 seconds)
-> "To directly answer whether purely historical time-series models can forecast through fraud shocks, we built **Track C**, which removes current-month `Open`, `High`, and `Low` and uses only `t-1` through `t-12` historical lags and moving averages. Here, **`XGBoost_Tuned`** leads with a **Test RMSE of 36.81 rupees** ($R^2$ = 0.9150), outperforming the naive persistence baseline (`Close_{t-1}`, RMSE 39.35). However, the jump in error from 15.82 to 36.81 rupees proves an essential domain truth: sudden corporate-governance shocks—like the 46.6% single-month drop in September 2018—are exogenous events that historical prices alone cannot anticipate."
+> "To directly answer whether classical time-series models or ML lag models can forecast through fraud shocks, we built **Track C**, which removes current-month `Open`, `High`, and `Low` and uses only `t-1` through `t-12` historical lags and moving averages. Here, **`XGBoost_Tuned`** leads with a **Test RMSE of 36.81 rupees** ($R^2$ = 0.9150), outperforming both a **rolling 1-step `ARIMA(1,1,1)` model (RMSE 39.12 rupees)** and the naive persistence baseline (`Close_{t-1}`, RMSE 39.35). However, the jump in error from 15.82 to 36.81 rupees proves an essential domain truth: sudden corporate-governance shocks—like the 46.6% single-month drop in September 2018—are exogenous events that historical prices alone cannot anticipate."
 
 ---
 

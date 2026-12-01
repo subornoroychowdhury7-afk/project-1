@@ -1,0 +1,12 @@
+# Virtual environment & Python caches
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db

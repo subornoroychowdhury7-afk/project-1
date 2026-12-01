@@ -50,7 +50,7 @@ Following the project architecture, the workflow progresses through six discipli
 3. **Time-Series-Aware Hypothesis Testing:** (H1) continuity between prior `Close(n)` and next `Open(n+1)` ($r = 0.99995, p < 10^{-100}$); (H2) Newey-West HAC autocorrelation-robust tests (`p = 0.0118` returns; `p = 7.97e-8` log relative volatility) plus exploratory Mann-Whitney U checks showing post-Sep 2018 regime shifts; and (H3) raw `Close` non-stationarity (ADF $p = 0.3291$) resolved by log-differencing (ADF $p = 1.29 \\times 10^{-21}$).
 4. **Feature Engineering & Pre-processing:** Strictly causal lag/rolling indicators (`Prev_Close`, `MA_3`, `MA_6`, `MA_12`, `Close_Level_Std_3M`, `Return_Volatility_3M`), decollinearized OHLC transforms reducing max VIF from **81.93** to **1.79**, chronological **80/20 splitting** (`Jul-05 to Oct-17` train vs `Nov-17 to Nov-20` test), and leakage-free `StandardScaler` + `log1p` target conditioning.
 5. **CV-Selected Multi-Track Modeling:** Strict **`TimeSeriesSplit(5)` `CV_RMSE`** model selection inside `X_train` (zero test peeking!) explicitly separating **Track A/B Contemporaneous Estimation** (`Open_t, High_t, Low_t -> Close_t`) from **Track C Genuine 1-Month-Ahead Causal Forecasting** (`t-1..t-12 -> Close_t` before month $t$ begins).
-6. **Explainability, Block Bootstrap & Deployment Readiness:** SHAP and standardized-coefficient interpretability, **Moving Block Bootstrap (`b=3`) 95% CIs**, and `joblib` persistence for **both** Track A estimation and Track C forecasting (`forecast_next_month_close`), verified on held-out test examples.
+6. **Explainability, Block Bootstrap & Reproducible Inference:** SHAP and standardized-coefficient interpretability, **Moving Block Bootstrap (`b=3`) 95% CIs**, and `joblib` persistence for **both** Track A estimation and Track C forecasting (`forecast_next_month_close`), verified on held-out test examples.
 
 **Headline Results & Honest Benchmarking:** Selected strictly by `TimeSeriesSplit` `CV_RMSE`, **`Ridge_LogLog_Tuned`** (`CV_RMSE = 5.23`) wins Track A *contemporaneous intra-month estimation* (`Test RMSE = INR 15.86`, `MAE = INR 9.59`, $R^2 = 0.9847$, `MAPE = 8.42%`; Block Bootstrap 95% CI: `[5.54%, 12.11%]`). **Critically, Track A uses same-month `[High_t, Low_t]` and CANNOT predict next month ahead-of-time.** On **Track C genuine 1-month-ahead forecasting**, predicting stationary log-returns fixes tree CV behavior (**`Return_XGBoost_Tuned`** `CV_RMSE = 11.87`, held-out `Test RMSE = INR 41.35`, $R^2 = 0.8927$), yet **held-out Naïve Persistence (`INR 39.35`, MAE `24.24`, MAPE `23.03%`) and Walk-Forward `ARIMA(1,1,1)` (`INR 39.12`) outperform ML**, confirming that exogenous governance shocks limit pure price-lag forecasting in this **research prototype** (dataset: `data_YesBank_StockPrices.csv`, Jul 2005–Nov 2020).
 """))
@@ -1320,9 +1320,9 @@ plt.show()
 """))
 
     # ------------------------------------------------------------------
-    # 8. FUTURE WORK & DEPLOYMENT SANITY CHECK
+    # 8. FUTURE WORK & REPRODUCIBLE INFERENCE SANITY CHECK
     # ------------------------------------------------------------------
-    cells.append(md("## ***8. Future Work (Model Persistence & Sanity Check)***"))
+    cells.append(md("## ***8. Future Work (Model Persistence & Reproducible Inference Sanity Check)***"))
     cells.append(md("### 1. Save CV-selected estimation (Track A) and 1-month-ahead forecasting (Track C) artifacts via joblib."))
     cells.append(code("""
 best_a_name = res_a.iloc[0]["Model"]
@@ -1397,7 +1397,7 @@ print("Track A & Track C saved-model reload sanity checks PASSED.")
 """))
 
     cells.append(md("""
-### ***Congrats! Both Estimation & Forecasting Pipelines Are Validated and Saved for Deployment !!!***
+### ***Both Estimation & Forecasting Pipelines Are Validated and Saved for Reproducible Inference.***
 """))
 
     cells.append(md("""

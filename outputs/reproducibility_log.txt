@@ -1,0 +1,121 @@
+NOTEBOOK VERIFICATION: cells=156, errors=[]
+
+$ .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+test_causal_features_at_and_after_mutation_plus_inference_parity (test_pipeline.TestYesBankPipeline.test_causal_features_at_and_after_mutation_plus_inference_parity) ... ok
+test_chronological_split_and_cv_sorted_selection (test_pipeline.TestYesBankPipeline.test_chronological_split_and_cv_sorted_selection) ... ok
+test_data_integrity_and_fail_fast_validation (test_pipeline.TestYesBankPipeline.test_data_integrity_and_fail_fast_validation) ... ok
+test_track_c_forecast_and_walk_forward_consistency (test_pipeline.TestYesBankPipeline.test_track_c_forecast_and_walk_forward_consistency) ... ok
+test_volatility_definitions_and_vif (test_pipeline.TestYesBankPipeline.test_volatility_definitions_and_vif) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 7.743s
+
+OK
+
+$ .\.venv\Scripts\python.exe run_experiments.py
+=== DATA AUDIT ===
+{
+  "raw_shape": [
+    185,
+    5
+  ],
+  "clean_shape": [
+    185,
+    5
+  ],
+  "date_start": "2005-07-01",
+  "date_end": "2020-11-01",
+  "null_counts": {
+    "Date": 0,
+    "Open": 0,
+    "High": 0,
+    "Low": 0,
+    "Close": 0
+  },
+  "duplicate_rows": 0,
+  "duplicate_dates": 0,
+  "non_positive_prices": 0,
+  "ohlc_violations": 0,
+  "missing_month_gaps": 0
+}
+
+=== HYPOTHESIS TESTS ===
+H1 (Prev_Close vs Open): Pearson r=0.999949, p=0.000e+00; Spearman rho=0.999812, p=0.000e+00
+H2 (Exploratory Regime Difference - MWU): Return U=2825.0, p=0.0058; RelVol U=777.0, p=1.354e-07
+H2 (Time-Series Aware HAC OLS): Return coef=-10.4897, p=0.0118; LogVol coef=0.8788, p=7.967e-08
+H3 (ADF Stationarity): Close ADF=-1.9064, p=0.3291; LogRet ADF=-11.7391, p=1.286e-21
+
+=== VIF: BASE OHLC vs DECOLLINEARIZED ===
+Feature       VIF
+   Open 81.926279
+   High 79.199072
+    Low 34.563462
+             Feature      VIF
+            HL_Range 1.787069
+           Mid_Price 1.774333
+            Open_Gap 1.112717
+Return_Volatility_3M 1.042997
+       Open_Position 1.030357
+
+=== SCALER BENCHMARK (Ridge alpha=0.1, Track A) ===
+StandardScaler {'MAE': 10.2249, 'MSE': 250.2257, 'RMSE': 15.8185, 'R2': 0.9848, 'Adj_R2': 0.9834, 'MAPE_Pct': 12.2572, 'Explained_Var': 0.9868}
+MinMaxScaler {'MAE': 13.9596, 'MSE': 461.0112, 'RMSE': 21.4712, 'R2': 0.9719, 'Adj_R2': 0.9694, 'MAPE_Pct': 15.5616, 'Explained_Var': 0.9753}
+
+=== TRACK A: CONTEMPORANEOUS OHLC ESTIMATION (CV_RMSE-SELECTED) ===
+                    Model                        Stage  CV_RMSE  Train_RMSE  Train_R2  Test_MAE  Test_RMSE  Test_R2  Test_Adj_R2  Test_MAPE_Pct  Selected_By_CV
+       Ridge_LogLog_Tuned Target-Conditioned (Log-Log)   5.2341      4.6753    0.9969    9.5860    15.8589   0.9847       0.9833         8.4224            True
+LinearRegression_Baseline                     Baseline   5.3352      4.4212    0.9973    9.7843    15.8218   0.9848       0.9834        11.8764           False
+              Ridge_Tuned         Tuned (GridSearchCV)   5.3353      4.4212    0.9973    9.7847    15.8216   0.9848       0.9834        11.8768           False
+              Lasso_Tuned         Tuned (GridSearchCV)   5.3651      4.4242    0.9973    9.9147    15.8700   0.9847       0.9833        12.0094           False
+         ElasticNet_Tuned         Tuned (GridSearchCV)   5.4538      4.6104    0.9970   10.4957    16.0403   0.9843       0.9829        12.5081           False
+   GradientBoosting_Tuned         Tuned (GridSearchCV)  36.0574      1.8164    0.9995   11.8431    20.7766   0.9737       0.9713        13.3113           False
+       RandomForest_Tuned   Tuned (RandomizedSearchCV)  36.6986      4.0874    0.9977   14.0000    21.6129   0.9716       0.9690        16.1901           False
+    RandomForest_Baseline                     Baseline  36.7780      3.3848    0.9984   13.7510    21.1816   0.9727       0.9702        15.8345           False
+            XGBoost_Tuned   Tuned (RandomizedSearchCV)  37.4939      0.9914    0.9999   14.7550    27.5040   0.9539       0.9497        14.5796           False
+         XGBoost_Baseline                     Baseline  37.5467      1.1906    0.9998   13.9148    25.1848   0.9614       0.9579        13.7297           False
+CV-Selected Track A Champion: Ridge_LogLog_Tuned | Block Bootstrap (b=3) 95% CI: {'RMSE_95_CI': (8.79, 23.2), 'MAE_95_CI': (5.01, 16.42), 'MAPE_95_CI': (5.54, 12.11)}
+
+=== TRACK B: CONTEMPORANEOUS DECOLLINEARIZED ESTIMATION (CV_RMSE-SELECTED) ===
+                    Model                      Stage  CV_RMSE  Train_RMSE  Train_R2  Test_MAE  Test_RMSE  Test_R2  Test_Adj_R2  Test_MAPE_Pct  Selected_By_CV
+              Lasso_Tuned       Tuned (GridSearchCV)   6.0211      5.5665    0.9957   13.3140    20.8147   0.9736       0.9694        14.6188            True
+         ElasticNet_Tuned       Tuned (GridSearchCV)   6.0339      5.5847    0.9956   13.9238    21.9298   0.9707       0.9660        15.6425           False
+              Ridge_Tuned       Tuned (GridSearchCV)   6.0461      5.5645    0.9957   13.3999    20.9751   0.9732       0.9689        14.7227           False
+LinearRegression_Baseline                   Baseline   6.0461      5.5645    0.9957   13.3998    20.9749   0.9732       0.9689        14.7225           False
+   GradientBoosting_Tuned       Tuned (GridSearchCV)  36.7808      1.3912    0.9997   16.9741    26.3754   0.9576       0.9508        17.8119           False
+       RandomForest_Tuned Tuned (RandomizedSearchCV)  37.9630      3.9354    0.9978   15.2878    23.0508   0.9676       0.9624        16.1927           False
+    RandomForest_Baseline                   Baseline  38.1539      3.3261    0.9985   14.8823    22.4020   0.9694       0.9645        16.0336           False
+         XGBoost_Baseline                   Baseline  38.9837      0.9309    0.9999   15.4387    22.1524   0.9701       0.9653        15.4470           False
+            XGBoost_Tuned Tuned (RandomizedSearchCV)  39.0554      0.2783    1.0000   15.2544    21.7062   0.9713       0.9667        15.4127           False
+
+=== TRACK C: GENUINE 1-MONTH-AHEAD CAUSAL FORECASTING (CV_RMSE-SELECTED) ===
+Naive Persistence (Close_{t-1} -> Close_t): CV_RMSE=12.0352 | Test={'MAE': 24.2406, 'MSE': 1548.2351, 'RMSE': 39.3476, 'R2': 0.9028, 'Adj_R2': 0.8999, 'MAPE_Pct': 23.0284, 'Explained_Var': 0.9075}
+                    Model                            Stage  CV_RMSE  Train_RMSE  Train_R2  Test_MAE  Test_RMSE  Test_R2  Test_Adj_R2  Test_MAPE_Pct  Selected_By_CV
+     Return_XGBoost_Tuned Log-Return Target (GridSearchCV)  11.8713     12.5483    0.9796   25.4121    41.3462   0.8927       0.8080        24.0310            True
+       Return_Lasso_Tuned Log-Return Target (GridSearchCV)  11.9509     12.8594    0.9786   25.1800    40.7972   0.8956       0.8131        24.2269           False
+              Lasso_Tuned             Tuned (GridSearchCV)  12.4497     11.7219    0.9822   35.2942    51.6864   0.8324       0.7000        40.8377           False
+         ElasticNet_Tuned             Tuned (GridSearchCV)  12.7346     11.8722    0.9817   38.5973    57.2248   0.7945       0.6323        45.7255           False
+              Ridge_Tuned             Tuned (GridSearchCV)  12.8857     11.8062    0.9819   38.0796    56.5468   0.7994       0.6410        45.1736           False
+LinearRegression_Baseline                         Baseline  23.5911     11.6906    0.9823   35.3750    52.4582   0.8273       0.6910        41.0026           False
+       RandomForest_Tuned       Tuned (RandomizedSearchCV)  44.8645      9.0246    0.9894   34.9692    48.2909   0.8537       0.7381        40.4808           False
+    RandomForest_Baseline                         Baseline  45.3716      5.0163    0.9967   33.5033    47.7493   0.8569       0.7440        37.6214           False
+   GradientBoosting_Tuned             Tuned (GridSearchCV)  46.7834      6.2946    0.9949   36.6476    53.2414   0.8221       0.6817        40.5346           False
+            XGBoost_Tuned       Tuned (RandomizedSearchCV)  48.1652     10.5543    0.9856   30.8995    40.0137   0.8995       0.8202        41.7902           False
+         XGBoost_Baseline                         Baseline  54.5351      1.1553    0.9998   23.3980    37.9548   0.9096       0.8382        26.2642           False
+
+=== TRACK C: EXPANDING WALK-FORWARD (ROLLING-ORIGIN) EVALUATION ===
+                            Model  WF_MAE  WF_RMSE  WF_R2  WF_MAPE_Pct
+                  WF_ARIMA(1,1,1) 24.5671  39.1190 0.9040      22.2392
+WF_Level_XGBoost(200,d=4,lr=0.05) 25.7528  39.1653 0.9037      28.2312
+                Naive_Persistence 24.2406  39.3476 0.9028      23.0284
+        WF_Return_Ridge(alpha=10) 25.9108  40.5509 0.8968      23.9766
+WF_Return_XGBoost(50,d=2,lr=0.01) 25.0991  40.7635 0.8957      23.5346
+      WF_Return_Lasso(alpha=0.01) 25.9234  40.8571 0.8953      23.9365
+CV-Selected Track C Forecaster: Return_XGBoost_Tuned | Block Bootstrap (b=3) 95% CI: {'RMSE_95_CI': (19.72, 60.76), 'MAE_95_CI': (14.57, 38.07), 'MAPE_95_CI': (16.62, 32.5)}
+NOTE: On held-out forecasting, Naive Persistence & Walk-Forward ARIMA(1,1,1) remain stronger benchmarks than ML models.
+
+Saved Estimation Artifacts -> best_yes_bank_loglog_model.joblib, best_yes_bank_ohlc_model.joblib
+Saved Forecast Artifact   -> best_yes_bank_forecast_model.joblib
+Track A Held-Out Nov-20 Sanity Pred: 14.04 (Actual: 14.67)
+Track C Held-Out Nov-20 Forecast   : {'forecast_month': 'Nov-2020', 'last_known_close': 12.42, 'predicted_close': 11.99, 'implied_return_pct': -3.47, 'features_used': ['Prev_Close', 'Prev_Open', 'Prev_High', 'Prev_Low', 'Prev_HL_Range', 'Close_Lag2', 'Close_Lag3', 'MA_3', 'MA_6', 'MA_12', 'Close_Level_Std_3M', 'Return_Volatility_3M', 'Prev_Return_Pct', 'Month_Sin', 'Month_Cos']} (Actual: 14.67)
+Track C Next-Month Dec-20 Forecast : {'forecast_month': 'Dec-2020', 'last_known_close': 14.67, 'predicted_close': 14.52, 'implied_return_pct': -1.01, 'features_used': ['Prev_Close', 'Prev_Open', 'Prev_High', 'Prev_Low', 'Prev_HL_Range', 'Close_Lag2', 'Close_Lag3', 'MA_3', 'MA_6', 'MA_12', 'Close_Level_Std_3M', 'Return_Volatility_3M', 'Prev_Return_Pct', 'Month_Sin', 'Month_Cos']}
+INFO | Loaded & validated Yes Bank dataset: 185 rows, 2005-07-01 to 2020-11-01 (all strict checks passed)

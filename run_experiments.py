@@ -12,6 +12,7 @@ import pandas as pd
 import statsmodels.api as sm
 from scipy import stats
 from sklearn.linear_model import Ridge
+from sklearn.model_selection import TimeSeriesSplit
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import MinMaxScaler, StandardScaler
 from statsmodels.tsa.arima.model import ARIMA
@@ -103,11 +104,20 @@ def main() -> None:
     print("\n=== TRACK C: GENUINE 1-MONTH-AHEAD CAUSAL FORECASTING (CV_RMSE-SELECTED) ===")
     X_tr_c, X_te_c, y_tr_c, y_te_c, d_tr_c, d_te_c = chronological_split(df, fsets["causal_lag_forecast"])
     res_c, models_c, preds_c = evaluate_model_suite(X_tr_c, X_te_c, y_tr_c, y_te_c, include_return_models=True)
+    tscv_c = TimeSeriesSplit(n_splits=5)
+    naive_cv_rmse = float(
+        np.mean(
+            [
+                np.sqrt(np.mean((y_tr_c.iloc[val] - X_tr_c["Prev_Close"].iloc[val]) ** 2))
+                for _, val in tscv_c.split(X_tr_c)
+            ]
+        )
+    )
     naive_m = compute_regression_metrics(y_te_c, X_te_c["Prev_Close"], 1)
 
     wf_df, _, _ = walk_forward_track_c_evaluation(df, fsets["causal_lag_forecast"], train_ratio=0.80)
 
-    print("Naive Persistence (Close_{t-1} -> Close_t):", naive_m)
+    print(f"Naive Persistence (Close_{{t-1}} -> Close_t): CV_RMSE={naive_cv_rmse:.4f} | Test={naive_m}")
     print(res_c.to_string(index=False))
     print("\n=== TRACK C: EXPANDING WALK-FORWARD (ROLLING-ORIGIN) EVALUATION ===")
     print(wf_df.to_string(index=False))

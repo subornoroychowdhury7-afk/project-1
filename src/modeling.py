@@ -1,4 +1,4 @@
-"""Model training, chronological validation, tuning, evaluation, and persistence."""
+"""Model training, chronological CV selection, evaluation, block bootstrap, and persistence."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, RegressorMixin, clone
 from sklearn.compose import TransformedTargetRegressor
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import ElasticNet, Lasso, LinearRegression, Ridge
@@ -18,10 +19,53 @@ from sklearn.metrics import (
     mean_squared_error,
     r2_score,
 )
-from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, TimeSeriesSplit
+from sklearn.model_selection import (
+    GridSearchCV,
+    RandomizedSearchCV,
+    TimeSeriesSplit,
+    cross_val_score,
+)
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, MinMaxScaler, StandardScaler
 from xgboost import XGBRegressor
+
+
+class LogReturnTargetRegressor(BaseEstimator, RegressorMixin):
+    """Wrap a regressor to predict stationary log-returns relative to an anchor column.
+
+    Trained target: ``r_t = ln(Close_t / X[anchor_col])``.
+    Predicted price: ``Close_hat_t = X[anchor_col] * exp(r_hat_t)``.
+    This preserves time-series stationarity during expanding CV while enabling
+    tree ensembles to extrapolate smoothly across unseen price levels.
+    """
+
+    def __init__(self, estimator: Any = None, anchor_col: str = "Prev_Close") -> None:
+        self.estimator = estimator
+        self.anchor_col = anchor_col
+
+    def fit(self, X: pd.DataFrame, y: pd.Series) -> "LogReturnTargetRegressor":
+        if not isinstance(X, pd.DataFrame) or self.anchor_col not in X.columns:
+            raise ValueError(f"X must be a DataFrame containing '{self.anchor_col}'.")
+        anchor = X[self.anchor_col].to_numpy(dtype=float)
+        y_arr = np.asarray(y, dtype=float)
+        if np.any(anchor <= 0) or np.any(y_arr <= 0):
+            raise ValueError("Anchor and target prices must be strictly positive.")
+
+        y_log_return = np.log(y_arr / anchor)
+        base = self.estimator if self.estimator is not None else Ridge(alpha=1.0)
+        self.estimator_ = clone(base)
+        self.estimator_.fit(X, y_log_return)
+        self.feature_names_in_ = np.asarray(X.columns, dtype=object)
+        return self
+
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        if not isinstance(X, pd.DataFrame) or self.anchor_col not in X.columns:
+            raise ValueError(f"X must be a DataFrame containing '{self.anchor_col}'.")
+        anchor = X[self.anchor_col].to_numpy(dtype=float)
+        pred_log_ret = np.asarray(self.estimator_.predict(X), dtype=float)
+        # Clip extreme log-returns defensively to avoid numerical overflow
+        pred_log_ret = np.clip(pred_log_ret, -3.0, 3.0)
+        return anchor * np.exp(pred_log_ret)
 
 
 def chronological_split(
@@ -30,11 +74,7 @@ def chronological_split(
     target_col: str = "Close",
     train_ratio: float = 0.80,
 ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series, pd.Series, pd.Series]:
-    """Split time-ordered data strictly chronologically without shuffling.
-
-    Drops leading rows with NaNs introduced by lagging/rolling before splitting
-    so every model receives identical clean train/test indices.
-    """
+    """Split time-ordered data strictly chronologically without shuffling."""
     required_cols = list(dict.fromkeys(["Date", *feature_cols, target_col]))
     clean_df = df[required_cols].dropna().reset_index(drop=True)
 
@@ -88,6 +128,45 @@ def compute_regression_metrics(
     }
 
 
+def moving_block_bootstrap_ci(
+    y_true: pd.Series | np.ndarray,
+    y_pred: pd.Series | np.ndarray,
+    block_size: int = 3,
+    n_boot: int = 2000,
+    seed: int = 42,
+) -> Dict[str, Tuple[float, float]]:
+    """Compute 95% Moving Block Bootstrap confidence intervals for time-series test errors.
+
+    Preserves consecutive monthly residual autocorrelation across contiguous blocks
+    of length ``block_size`` instead of assuming i.i.d. single-month draws.
+    """
+    y_t = np.asarray(y_true, dtype=float)
+    y_p = np.asarray(y_pred, dtype=float)
+    n = len(y_t)
+    if block_size < 1 or block_size > n:
+        raise ValueError(f"block_size must be in [1, {n}], got {block_size}.")
+
+    rng = np.random.default_rng(seed)
+    n_blocks = int(np.ceil(n / block_size))
+    rmses = np.empty(n_boot, dtype=float)
+    maes = np.empty(n_boot, dtype=float)
+    mapes = np.empty(n_boot, dtype=float)
+
+    for b in range(n_boot):
+        starts = rng.integers(0, n - block_size + 1, size=n_blocks)
+        idx = np.concatenate([np.arange(s, s + block_size) for s in starts])[:n]
+        err = y_t[idx] - y_p[idx]
+        rmses[b] = np.sqrt(np.mean(err ** 2))
+        maes[b] = np.mean(np.abs(err))
+        mapes[b] = np.mean(np.abs(err / y_t[idx])) * 100.0
+
+    return {
+        "RMSE_95_CI": (round(float(np.percentile(rmses, 2.5)), 2), round(float(np.percentile(rmses, 97.5)), 2)),
+        "MAE_95_CI": (round(float(np.percentile(maes, 2.5)), 2), round(float(np.percentile(maes, 97.5)), 2)),
+        "MAPE_95_CI": (round(float(np.percentile(mapes, 2.5)), 2), round(float(np.percentile(mapes, 97.5)), 2)),
+    }
+
+
 def make_scaled_pipeline(
     estimator: Any,
     scaler_name: str = "standard",
@@ -113,15 +192,39 @@ def evaluate_model_suite(
     X_test: pd.DataFrame,
     y_train: pd.Series,
     y_test: pd.Series,
+    include_return_models: bool = False,
+    fast: bool = False,
 ) -> Tuple[pd.DataFrame, Dict[str, Any], Dict[str, np.ndarray]]:
-    """Train baseline and regularized/ensemble models, tune with TimeSeriesSplit."""
+    """Train, cross-validate, select strictly via TimeSeriesSplit CV_RMSE, and evaluate once on test.
+
+    Crucially, models are ranked and selected strictly by ``CV_RMSE`` computed
+    within ``X_train``. Held-out ``Test_*`` metrics are computed post-selection
+    for unbiased assessment and diagnostic transparency.
+    """
     tscv = TimeSeriesSplit(n_splits=5)
     results: List[Dict[str, Any]] = []
     fitted_models: Dict[str, Any] = {}
     predictions: Dict[str, np.ndarray] = {}
 
-    def _record(name: str, model: Any, stage: str) -> None:
-        model.fit(X_train, y_train)
+    def _record_baseline(name: str, estimator: Any, stage: str = "Baseline") -> None:
+        cv_scores = cross_val_score(
+            estimator,
+            X_train,
+            y_train,
+            cv=tscv,
+            scoring="neg_root_mean_squared_error",
+            n_jobs=1,
+        )
+        cv_rmse = float(-cv_scores.mean())
+        fitted = clone(estimator).fit(X_train, y_train)
+        _append_result(name, fitted, stage, cv_rmse)
+
+    def _record_search(name: str, search_obj: Any, stage: str) -> None:
+        search_obj.fit(X_train, y_train)
+        cv_rmse = float(-search_obj.best_score_)
+        _append_result(name, search_obj.best_estimator_, stage, cv_rmse)
+
+    def _append_result(name: str, model: Any, stage: str, cv_rmse: float) -> None:
         pred_train = model.predict(X_train)
         pred_test = model.predict(X_test)
         tr_m = compute_regression_metrics(y_train, pred_train, X_train.shape[1])
@@ -130,6 +233,7 @@ def evaluate_model_suite(
             {
                 "Model": name,
                 "Stage": stage,
+                "CV_RMSE": round(cv_rmse, 4),
                 "Train_RMSE": tr_m["RMSE"],
                 "Train_R2": tr_m["R2"],
                 "Test_MAE": te_m["MAE"],
@@ -143,147 +247,272 @@ def evaluate_model_suite(
         predictions[name] = pred_test
 
     # 1. Baseline Linear Regression (StandardScaler)
-    _record(
+    _record_baseline(
         "LinearRegression_Baseline",
         make_scaled_pipeline(LinearRegression(), "standard"),
-        "Baseline",
     )
 
     # 2. Ridge Regression (L2) + GridSearchCV with TimeSeriesSplit
-    ridge_grid = GridSearchCV(
-        make_scaled_pipeline(Ridge(), "standard"),
-        param_grid={"model__alpha": np.logspace(-4, 3, 25)},
-        cv=tscv,
-        scoring="neg_root_mean_squared_error",
-        n_jobs=1,
-    )
-    ridge_grid.fit(X_train, y_train)
-    _record("Ridge_Tuned", ridge_grid.best_estimator_, "Tuned (GridSearchCV)")
-
-    # 3. Lasso Regression (L1) + GridSearchCV with TimeSeriesSplit
-    lasso_grid = GridSearchCV(
-        make_scaled_pipeline(
-            Lasso(max_iter=100000, tol=1e-4, random_state=42), "standard"
-        ),
-        param_grid={"model__alpha": np.logspace(-2, 2, 20)},
-        cv=tscv,
-        scoring="neg_root_mean_squared_error",
-        n_jobs=1,
-    )
-    lasso_grid.fit(X_train, y_train)
-    _record("Lasso_Tuned", lasso_grid.best_estimator_, "Tuned (GridSearchCV)")
-
-    # 4. ElasticNet Regression (L1 + L2) + GridSearchCV
-    enet_grid = GridSearchCV(
-        make_scaled_pipeline(
-            ElasticNet(max_iter=100000, tol=1e-4, random_state=42), "standard"
-        ),
-        param_grid={
-            "model__alpha": np.logspace(-2, 1, 12),
-            "model__l1_ratio": [0.1, 0.3, 0.5, 0.7, 0.9],
-        },
-        cv=tscv,
-        scoring="neg_root_mean_squared_error",
-        n_jobs=1,
-    )
-    enet_grid.fit(X_train, y_train)
-    _record("ElasticNet_Tuned", enet_grid.best_estimator_, "Tuned (GridSearchCV)")
-
-    # 5. Log-Log Target & Feature Conditioned Ridge (only when all features >= 0)
-    if (X_train.min().min() >= 0) and (X_test.min().min() >= 0):
-        log_ridge_grid = GridSearchCV(
-            make_scaled_pipeline(
-                Ridge(), "standard", log_target=True, log_features=True
-            ),
-            param_grid={"regressor__model__alpha": np.logspace(-4, 2, 15)},
+    _record_search(
+        "Ridge_Tuned",
+        GridSearchCV(
+            make_scaled_pipeline(Ridge(), "standard"),
+            param_grid={"model__alpha": np.logspace(-4, 3, 25)},
             cv=tscv,
             scoring="neg_root_mean_squared_error",
             n_jobs=1,
-        )
-        log_ridge_grid.fit(X_train, y_train)
-        _record(
+        ),
+        "Tuned (GridSearchCV)",
+    )
+
+    # 3. Lasso Regression (L1) + GridSearchCV with TimeSeriesSplit
+    _record_search(
+        "Lasso_Tuned",
+        GridSearchCV(
+            make_scaled_pipeline(
+                Lasso(max_iter=100000, tol=1e-4, random_state=42), "standard"
+            ),
+            param_grid={"model__alpha": np.logspace(-2, 2, 20)},
+            cv=tscv,
+            scoring="neg_root_mean_squared_error",
+            n_jobs=1,
+        ),
+        "Tuned (GridSearchCV)",
+    )
+
+    # 4. ElasticNet Regression (L1 + L2) + GridSearchCV
+    _record_search(
+        "ElasticNet_Tuned",
+        GridSearchCV(
+            make_scaled_pipeline(
+                ElasticNet(max_iter=100000, tol=1e-4, random_state=42), "standard"
+            ),
+            param_grid={
+                "model__alpha": np.logspace(-2, 1, 12),
+                "model__l1_ratio": [0.1, 0.3, 0.5, 0.7, 0.9],
+            },
+            cv=tscv,
+            scoring="neg_root_mean_squared_error",
+            n_jobs=1,
+        ),
+        "Tuned (GridSearchCV)",
+    )
+
+    # 5. Log-Log Target & Feature Conditioned Ridge (only when all features >= 0)
+    if (X_train.min().min() >= 0) and (X_test.min().min() >= 0):
+        _record_search(
             "Ridge_LogLog_Tuned",
-            log_ridge_grid.best_estimator_,
+            GridSearchCV(
+                make_scaled_pipeline(
+                    Ridge(), "standard", log_target=True, log_features=True
+                ),
+                param_grid={"regressor__model__alpha": np.logspace(-4, 2, 15)},
+                cv=tscv,
+                scoring="neg_root_mean_squared_error",
+                n_jobs=1,
+            ),
             "Target-Conditioned (Log-Log)",
         )
 
     # 6. Random Forest Regressor (Baseline & Tuned)
-    _record(
+    _record_baseline(
         "RandomForest_Baseline",
-        RandomForestRegressor(n_estimators=200, random_state=42, n_jobs=1),
-        "Baseline",
+        RandomForestRegressor(n_estimators=100 if fast else 200, random_state=42, n_jobs=1),
     )
-    rf_search = RandomizedSearchCV(
-        RandomForestRegressor(random_state=42, n_jobs=1),
-        param_distributions={
-            "n_estimators": [100, 200, 300, 500],
-            "max_depth": [3, 5, 8, 12, None],
-            "min_samples_split": [2, 4, 6],
-            "min_samples_leaf": [1, 2, 4],
-            "max_features": ["sqrt", 0.7, 1.0],
-        },
-        n_iter=25,
-        cv=tscv,
-        scoring="neg_root_mean_squared_error",
-        random_state=42,
-        n_jobs=1,
+    rf_n_iter = 3 if fast else 12
+    _record_search(
+        "RandomForest_Tuned",
+        RandomizedSearchCV(
+            RandomForestRegressor(random_state=42, n_jobs=1),
+            param_distributions={
+                "n_estimators": [50, 100] if fast else [100, 200, 300],
+                "max_depth": [3, 5, 8, None],
+                "min_samples_split": [2, 4, 6],
+                "min_samples_leaf": [1, 2, 4],
+                "max_features": ["sqrt", 0.7, 1.0],
+            },
+            n_iter=rf_n_iter,
+            cv=tscv,
+            scoring="neg_root_mean_squared_error",
+            random_state=42,
+            n_jobs=1,
+        ),
+        "Tuned (RandomizedSearchCV)",
     )
-    rf_search.fit(X_train, y_train)
-    _record("RandomForest_Tuned", rf_search.best_estimator_, "Tuned (RandomizedSearchCV)")
 
     # 7. XGBoost Regressor (Baseline & Tuned)
-    _record(
+    _record_baseline(
         "XGBoost_Baseline",
         XGBRegressor(
-            n_estimators=200, learning_rate=0.05, max_depth=4, random_state=42, n_jobs=1
+            n_estimators=100 if fast else 200, learning_rate=0.05, max_depth=4, random_state=42, n_jobs=1
         ),
-        "Baseline",
     )
-    xgb_search = RandomizedSearchCV(
-        XGBRegressor(random_state=42, n_jobs=1),
-        param_distributions={
-            "n_estimators": [100, 200, 300, 400],
-            "learning_rate": [0.01, 0.03, 0.05, 0.1],
-            "max_depth": [2, 3, 4, 5],
-            "subsample": [0.7, 0.85, 1.0],
-            "colsample_bytree": [0.7, 0.85, 1.0],
-            "reg_alpha": [0.0, 0.1, 1.0],
-            "reg_lambda": [0.5, 1.0, 5.0],
-        },
-        n_iter=25,
-        cv=tscv,
-        scoring="neg_root_mean_squared_error",
-        random_state=42,
-        n_jobs=1,
+    xgb_n_iter = 3 if fast else 12
+    _record_search(
+        "XGBoost_Tuned",
+        RandomizedSearchCV(
+            XGBRegressor(random_state=42, n_jobs=1),
+            param_distributions={
+                "n_estimators": [50, 100] if fast else [100, 200, 300],
+                "learning_rate": [0.01, 0.03, 0.05, 0.1],
+                "max_depth": [2, 3, 4, 5],
+                "subsample": [0.7, 0.85, 1.0],
+                "colsample_bytree": [0.7, 0.85, 1.0],
+                "reg_alpha": [0.0, 0.1, 1.0],
+                "reg_lambda": [0.5, 1.0, 5.0],
+            },
+            n_iter=xgb_n_iter,
+            cv=tscv,
+            scoring="neg_root_mean_squared_error",
+            random_state=42,
+            n_jobs=1,
+        ),
+        "Tuned (RandomizedSearchCV)",
     )
-    xgb_search.fit(X_train, y_train)
-    _record("XGBoost_Tuned", xgb_search.best_estimator_, "Tuned (RandomizedSearchCV)")
 
     # 8. Gradient Boosting Regressor (Tuned)
-    gbr_grid = GridSearchCV(
-        GradientBoostingRegressor(random_state=42),
-        param_grid={
+    gbr_grid_params = (
+        {"n_estimators": [50], "learning_rate": [0.05], "max_depth": [3]}
+        if fast
+        else {
             "n_estimators": [100, 200],
             "learning_rate": [0.03, 0.05, 0.1],
-            "max_depth": [2, 3, 4],
+            "max_depth": [2, 3],
             "subsample": [0.8, 1.0],
-        },
-        cv=tscv,
-        scoring="neg_root_mean_squared_error",
-        n_jobs=1,
+        }
     )
-    gbr_grid.fit(X_train, y_train)
-    _record("GradientBoosting_Tuned", gbr_grid.best_estimator_, "Tuned (GridSearchCV)")
+    _record_search(
+        "GradientBoosting_Tuned",
+        GridSearchCV(
+            GradientBoostingRegressor(random_state=42),
+            param_grid=gbr_grid_params,
+            cv=tscv,
+            scoring="neg_root_mean_squared_error",
+            n_jobs=1,
+        ),
+        "Tuned (GridSearchCV)",
+    )
 
+    # 9. Stationary Log-Return Target Models for Genuine Forecasting (Track C)
+    if include_return_models and "Prev_Close" in X_train.columns:
+        _record_search(
+            "Return_XGBoost_Tuned",
+            GridSearchCV(
+                LogReturnTargetRegressor(
+                    estimator=XGBRegressor(
+                        subsample=0.8, colsample_bytree=0.8, reg_lambda=5.0,
+                        random_state=42, n_jobs=1,
+                    ),
+                    anchor_col="Prev_Close",
+                ),
+                param_grid={
+                    "estimator__n_estimators": [50, 100, 150],
+                    "estimator__max_depth": [2, 3],
+                    "estimator__learning_rate": [0.01, 0.03, 0.05],
+                },
+                cv=tscv,
+                scoring="neg_root_mean_squared_error",
+                n_jobs=1,
+            ),
+            "Log-Return Target (GridSearchCV)",
+        )
+        _record_search(
+            "Return_Lasso_Tuned",
+            GridSearchCV(
+                LogReturnTargetRegressor(
+                    estimator=make_scaled_pipeline(
+                        Lasso(max_iter=100000, tol=1e-4, random_state=42), "standard"
+                    ),
+                    anchor_col="Prev_Close",
+                ),
+                param_grid={"estimator__model__alpha": np.logspace(-4, 0, 12)},
+                cv=tscv,
+                scoring="neg_root_mean_squared_error",
+                n_jobs=1,
+            ),
+            "Log-Return Target (GridSearchCV)",
+        )
+
+    # Sort strictly by CV_RMSE (training folds only) to prevent test-set leakage
     summary_df = (
         pd.DataFrame(results)
-        .sort_values("Test_RMSE", ascending=True)
+        .sort_values("CV_RMSE", ascending=True)
         .reset_index(drop=True)
     )
+    summary_df["Selected_By_CV"] = summary_df.index == 0
     return summary_df, fitted_models, predictions
 
 
-def save_model_artifact(model: Any, output_path: str | Path, metadata: Optional[Dict[str, Any]] = None) -> Path:
+def build_next_month_feature_row(history_df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.Timestamp]:
+    """Construct the strictly causal feature vector for month (t+1) from history ending at month t.
+
+    Requires at least 13 historical monthly OHLC records so 12-month moving averages
+    and lagged returns are completely populated without look-ahead.
+    """
+    req = {"Date", "Open", "High", "Low", "Close"}
+    missing = req.difference(history_df.columns)
+    if missing:
+        raise ValueError(f"history_df missing required columns: {sorted(missing)}")
+
+    hist = history_df.sort_values("Date").reset_index(drop=True).copy()
+    hist["Date"] = pd.to_datetime(hist["Date"])
+    if len(hist) < 13:
+        raise ValueError(f"At least 13 historical months required; got {len(hist)}.")
+
+    last_date = hist["Date"].iloc[-1]
+    next_date = last_date + pd.DateOffset(months=1)
+    hl_range = hist["High"] - hist["Low"]
+    ret_pct = hist["Close"].pct_change() * 100.0
+    month_num = int(next_date.month)
+
+    row = pd.DataFrame(
+        [
+            {
+                "Prev_Close": float(hist["Close"].iloc[-1]),
+                "Prev_Open": float(hist["Open"].iloc[-1]),
+                "Prev_High": float(hist["High"].iloc[-1]),
+                "Prev_Low": float(hist["Low"].iloc[-1]),
+                "Prev_HL_Range": float(hl_range.iloc[-1]),
+                "Close_Lag2": float(hist["Close"].iloc[-2]),
+                "Close_Lag3": float(hist["Close"].iloc[-3]),
+                "MA_3": float(hist["Close"].iloc[-3:].mean()),
+                "MA_6": float(hist["Close"].iloc[-6:].mean()),
+                "MA_12": float(hist["Close"].iloc[-12:].mean()),
+                "Volatility_3M": float(hist["Close"].iloc[-3:].std(ddof=1)),
+                "Prev_Return_Pct": float(ret_pct.iloc[-1]),
+                "Month_Sin": float(np.sin(2 * np.pi * month_num / 12.0)),
+                "Month_Cos": float(np.cos(2 * np.pi * month_num / 12.0)),
+            }
+        ]
+    )
+    return row, next_date
+
+
+def forecast_next_month_close(
+    forecast_bundle: Dict[str, Any], history_df: pd.DataFrame
+) -> Dict[str, Any]:
+    """Run genuine 1-month-ahead forecasting from a saved Track C model bundle."""
+    model = forecast_bundle["model"]
+    features = forecast_bundle["metadata"]["features"]
+    X_next, next_date = build_next_month_feature_row(history_df)
+    X_next = X_next[features]
+    pred_close = float(model.predict(X_next)[0])
+    prev_close = float(X_next["Prev_Close"].iloc[0])
+    implied_ret = ((pred_close - prev_close) / prev_close) * 100.0
+    return {
+        "forecast_month": next_date.strftime("%b-%Y"),
+        "last_known_close": round(prev_close, 2),
+        "predicted_close": round(pred_close, 2),
+        "implied_return_pct": round(implied_ret, 2),
+        "features_used": features,
+    }
+
+
+def save_model_artifact(
+    model: Any,
+    output_path: str | Path,
+    metadata: Optional[Dict[str, Any]] = None,
+) -> Path:
     """Persist trained model bundle using joblib."""
     out_path = Path(output_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)

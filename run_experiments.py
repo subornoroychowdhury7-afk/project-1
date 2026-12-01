@@ -1,14 +1,20 @@
-"""End-to-end exploratory experiment & verification script for Yes Bank ML project."""
+"""Aligned end-to-end experiment & verification runner for Yes Bank ML project."""
 
 from __future__ import annotations
 
 import json
 import logging
+import warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import statsmodels.api as sm
 from scipy import stats
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import MinMaxScaler, StandardScaler
+from statsmodels.tsa.arima.model import ARIMA
 from statsmodels.tsa.stattools import adfuller
 
 from src.data_loader import load_yesbank_data
@@ -17,99 +23,131 @@ from src.modeling import (
     chronological_split,
     compute_regression_metrics,
     evaluate_model_suite,
+    forecast_next_month_close,
     load_model_artifact,
+    moving_block_bootstrap_ci,
     save_model_artifact,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
+warnings.filterwarnings("ignore")
 
 
 def main() -> None:
     root = Path(__file__).resolve().parent
     df_raw, audit = load_yesbank_data(root / "data" / "data_YesBank_StockPrices.csv")
     df = engineer_features(df_raw)
+    fsets = get_feature_sets()
 
     print("=== DATA AUDIT ===")
     print(json.dumps(audit, indent=2))
-    print("\n=== SUMMARY STATS ===")
-    print(df[["Open", "High", "Low", "Close", "HL_Range", "Monthly_Return_Pct"]].describe().round(3))
 
-    # Hypothesis Tests
-    # H1: Prev_Close (nth month close) vs Open (n+1th month open) correlation
+    # Hypothesis Tests (Time-Series Aware + Exploratory Non-Parametric)
     h1_df = df[["Prev_Close", "Open"]].dropna()
     r_h1, p_h1 = stats.pearsonr(h1_df["Prev_Close"], h1_df["Open"])
     rho_h1, p_rho_h1 = stats.spearmanr(h1_df["Prev_Close"], h1_df["Open"])
 
-    # H2: Pre-Crisis vs Post-Crisis (Sep 2018 Rana Kapoor shock) closing price & monthly return difference
-    pre_close = df.loc[df["Post_Crisis_Flag"] == 0, "Close"]
-    post_close = df.loc[df["Post_Crisis_Flag"] == 1, "Close"]
-    u_stat, p_h2_close = stats.mannwhitneyu(pre_close, post_close, alternative="two-sided")
-
     pre_ret = df.loc[df["Post_Crisis_Flag"] == 0, "Monthly_Return_Pct"].dropna()
     post_ret = df.loc[df["Post_Crisis_Flag"] == 1, "Monthly_Return_Pct"].dropna()
     u_ret, p_h2_ret_mwu = stats.mannwhitneyu(pre_ret, post_ret, alternative="two-sided")
-    t_ret, p_h2_ret = stats.ttest_ind(pre_ret, post_ret, equal_var=False)
 
     pre_vol = df.loc[df["Post_Crisis_Flag"] == 0, "HL_Pct_Range"].dropna()
     post_vol = df.loc[df["Post_Crisis_Flag"] == 1, "HL_Pct_Range"].dropna()
-    u_vol, p_h2_vol = stats.mannwhitneyu(pre_vol, post_vol, alternative="two-sided")
+    u_vol, p_h2_vol_mwu = stats.mannwhitneyu(pre_vol, post_vol, alternative="two-sided")
 
-    # H3: Stationarity (ADF test) on Close vs Log-Return
+    ret_sub = df[["Monthly_Return_Pct", "Post_Crisis_Flag"]].dropna()
+    hac_ret = sm.OLS(ret_sub["Monthly_Return_Pct"], sm.add_constant(ret_sub["Post_Crisis_Flag"])).fit(
+        cov_type="HAC", cov_kwds={"maxlags": 3}
+    )
+    vol_sub = df[["HL_Pct_Range", "Post_Crisis_Flag"]].dropna()
+    hac_logvol = sm.OLS(np.log(vol_sub["HL_Pct_Range"]), sm.add_constant(vol_sub["Post_Crisis_Flag"])).fit(
+        cov_type="HAC", cov_kwds={"maxlags": 3}
+    )
+
     adf_close = adfuller(df["Close"].dropna(), result_object=True)
-    log_ret = np.log(df["Close"]).diff().dropna()
-    adf_logret = adfuller(log_ret, result_object=True)
+    adf_logret = adfuller(np.log(df["Close"]).diff().dropna(), result_object=True)
 
     print("\n=== HYPOTHESIS TESTS ===")
     print(f"H1 (Prev_Close vs Open): Pearson r={r_h1:.6f}, p={p_h1:.3e}; Spearman rho={rho_h1:.6f}, p={p_rho_h1:.3e}")
-    print(f"H2a (Close Pre vs Post Sep-2018): Mann-Whitney U={u_stat:.1f}, p={p_h2_close:.3e}, PreMean={pre_close.mean():.2f}, PostMean={post_close.mean():.2f}")
-    print(f"H2b (Monthly Return % Pre vs Post Sep-2018): MWU U={u_ret:.1f}, p={p_h2_ret_mwu:.4f}, Welch t={t_ret:.4f}, p={p_h2_ret:.4f}, PreMed={pre_ret.median():.2f}%, PostMed={post_ret.median():.2f}%")
-    print(f"H2c (Relative Volatility Pre vs Post Sep-2018): MWU U={u_vol:.1f}, p={p_h2_vol:.3e}, PreMean={pre_vol.mean():.3f}, PostMean={post_vol.mean():.3f}")
+    print(f"H2 (Exploratory Regime Difference - MWU): Return U={u_ret:.1f}, p={p_h2_ret_mwu:.4f}; RelVol U={u_vol:.1f}, p={p_h2_vol_mwu:.3e}")
+    print(f"H2 (Time-Series Aware HAC OLS): Return coef={hac_ret.params['Post_Crisis_Flag']:.4f}, p={hac_ret.pvalues['Post_Crisis_Flag']:.4f}; LogVol coef={hac_logvol.params['Post_Crisis_Flag']:.4f}, p={hac_logvol.pvalues['Post_Crisis_Flag']:.3e}")
     print(f"H3 (ADF Stationarity): Close ADF={adf_close.statistic:.4f}, p={adf_close.pvalue:.4f}; LogRet ADF={adf_logret.statistic:.4f}, p={adf_logret.pvalue:.3e}")
 
-    # VIF Analysis
-    fsets = get_feature_sets()
-    print("\n=== VIF: BASE OHLC ===")
-    print(compute_vif(df, fsets["ohlc_base"]))
-    print("\n=== VIF: DECOLLINEARIZED OHLC ===")
-    print(compute_vif(df, fsets["ohlc_decollinearized"]))
+    # VIF & Scaler Checks
+    print("\n=== VIF: BASE OHLC vs DECOLLINEARIZED ===")
+    print(compute_vif(df, fsets["ohlc_base"]).to_string(index=False))
+    print(compute_vif(df, fsets["ohlc_decollinearized"]).to_string(index=False))
 
-    # Track A: Base OHLC (Open, High, Low -> Close) Chronological 80/20 Split
-    print("\n=== TRACK A: BASE OHLC (Open, High, Low -> Close) ===")
     X_tr_a, X_te_a, y_tr_a, y_te_a, d_tr_a, d_te_a = chronological_split(df, fsets["ohlc_base"])
-    print(f"Train: {len(X_tr_a)} rows ({d_tr_a.min().strftime('%b-%y')} to {d_tr_a.max().strftime('%b-%y')})")
-    print(f"Test:  {len(X_te_a)} rows ({d_te_a.min().strftime('%b-%y')} to {d_te_a.max().strftime('%b-%y')})")
+    print("\n=== SCALER BENCHMARK (Ridge alpha=0.1, Track A) ===")
+    for sname, sc in [("StandardScaler", StandardScaler()), ("MinMaxScaler", MinMaxScaler())]:
+        p_sc = Pipeline([("sc", sc), ("m", Ridge(alpha=0.1))]).fit(X_tr_a, y_tr_a)
+        print(sname, compute_regression_metrics(y_te_a, p_sc.predict(X_te_a), X_tr_a.shape[1]))
+
+    # Track A: Contemporaneous OHLC Estimation (Sorted strictly by CV_RMSE)
+    print("\n=== TRACK A: CONTEMPORANEOUS OHLC ESTIMATION (CV_RMSE-SELECTED) ===")
     res_a, models_a, preds_a = evaluate_model_suite(X_tr_a, X_te_a, y_tr_a, y_te_a)
     print(res_a.to_string(index=False))
+    best_a_name = res_a.iloc[0]["Model"]
+    ci_a = moving_block_bootstrap_ci(y_te_a, preds_a[best_a_name], block_size=3, n_boot=2000)
+    print(f"CV-Selected Track A Champion: {best_a_name} | Block Bootstrap (b=3) 95% CI: {ci_a}")
 
-    # Track B: Decollinearized OHLC + Causal Lags -> Close
-    print("\n=== TRACK B: ENGINEERED DECOLLINEARIZED FEATURES -> Close ===")
-    X_tr_b, X_te_b, y_tr_b, y_te_b, d_tr_b, d_te_b = chronological_split(df, fsets["ohlc_decollinearized"])
-    print(f"Train: {len(X_tr_b)} rows ({d_tr_b.min().strftime('%b-%y')} to {d_tr_b.max().strftime('%b-%y')})")
-    print(f"Test:  {len(X_te_b)} rows ({d_te_b.min().strftime('%b-%y')} to {d_te_b.max().strftime('%b-%y')})")
+    # Track B: Contemporaneous Decollinearized Estimation (Sorted strictly by CV_RMSE)
+    print("\n=== TRACK B: CONTEMPORANEOUS DECOLLINEARIZED ESTIMATION (CV_RMSE-SELECTED) ===")
+    X_tr_b, X_te_b, y_tr_b, y_te_b, _, _ = chronological_split(df, fsets["ohlc_decollinearized"])
     res_b, models_b, preds_b = evaluate_model_suite(X_tr_b, X_te_b, y_tr_b, y_te_b)
     print(res_b.to_string(index=False))
 
-    # Track C: Purely Causal 1-Month-Ahead Forecasting (No Current Month Open/High/Low)
-    print("\n=== TRACK C: PURELY CAUSAL 1-MONTH-AHEAD FORECASTING ===")
+    # Track C: Genuine 1-Month-Ahead Causal Forecasting (Sorted strictly by CV_RMSE)
+    print("\n=== TRACK C: GENUINE 1-MONTH-AHEAD CAUSAL FORECASTING (CV_RMSE-SELECTED) ===")
     X_tr_c, X_te_c, y_tr_c, y_te_c, d_tr_c, d_te_c = chronological_split(df, fsets["causal_lag_forecast"])
-    print(f"Train: {len(X_tr_c)} rows ({d_tr_c.min().strftime('%b-%y')} to {d_tr_c.max().strftime('%b-%y')})")
-    print(f"Test:  {len(X_te_c)} rows ({d_te_c.min().strftime('%b-%y')} to {d_te_c.max().strftime('%b-%y')})")
-    res_c, models_c, preds_c = evaluate_model_suite(X_tr_c, X_te_c, y_tr_c, y_te_c)
-    # Also compute Naive Persistence baseline (Prev_Close -> Close)
+    res_c, models_c, preds_c = evaluate_model_suite(X_tr_c, X_te_c, y_tr_c, y_te_c, include_return_models=True)
     naive_m = compute_regression_metrics(y_te_c, X_te_c["Prev_Close"], 1)
-    print("Naive Persistence (Close_{t-1}):", naive_m)
-    print(res_c.to_string(index=False))
 
-    # Save best model from Track A (and Track B)
-    best_name_a = res_a.iloc[0]["Model"]
-    best_path = save_model_artifact(
-        models_a[best_name_a],
-        root / "models" / "best_yes_bank_ohlc_model.joblib",
-        metadata={"model_name": best_name_a, "features": fsets["ohlc_base"], "metrics": res_a.iloc[0].to_dict()},
+    full_close = df.set_index("Date")["Close"]
+    hist_arima = list(full_close[full_close.index < d_te_c.min()].values)
+    test_arima = full_close[full_close.index >= d_te_c.min()]
+    arima_preds = []
+    for obs in test_arima.values:
+        fit_ar = ARIMA(hist_arima, order=(1, 1, 1)).fit()
+        arima_preds.append(float(fit_ar.forecast(steps=1)[0]))
+        hist_arima.append(float(obs))
+    arima_m = compute_regression_metrics(test_arima.values, arima_preds, 2)
+
+    print("Naive Persistence (Close_{t-1} -> Close_t):", naive_m)
+    print("Rolling 1-Step ARIMA(1,1,1)              :", arima_m)
+    print(res_c.to_string(index=False))
+    best_c_name = res_c.iloc[0]["Model"]
+    ci_c = moving_block_bootstrap_ci(y_te_c, preds_c[best_c_name], block_size=3, n_boot=2000)
+    print(f"CV-Selected Track C Forecaster: {best_c_name} | Block Bootstrap (b=3) 95% CI: {ci_c}")
+
+    # Persist deployable artifacts for BOTH tasks clearly separated
+    ohlc_path = save_model_artifact(
+        models_a[best_a_name],
+        root / "models" / "best_yes_bank_loglog_model.joblib",
+        metadata={"task_type": "contemporaneous_ohlc_estimation", "model_name": best_a_name, "features": fsets["ohlc_base"], "metrics": res_a.iloc[0].to_dict()},
     )
-    loaded = load_model_artifact(best_path)
-    sample_pred = loaded["model"].predict(X_te_a.iloc[:3])
-    print(f"\nSaved best model '{best_name_a}' to {best_path}. Sanity check preds: {np.round(sample_pred, 2)}")
+    ridge_path = save_model_artifact(
+        models_a["Ridge_Tuned"],
+        root / "models" / "best_yes_bank_ohlc_model.joblib",
+        metadata={"task_type": "contemporaneous_ohlc_estimation", "model_name": "Ridge_Tuned", "features": fsets["ohlc_base"], "metrics": res_a.loc[res_a["Model"] == "Ridge_Tuned"].iloc[0].to_dict()},
+    )
+    forecast_path = save_model_artifact(
+        models_c[best_c_name],
+        root / "models" / "best_yes_bank_forecast_model.joblib",
+        metadata={"task_type": "causal_1m_ahead_forecast", "model_name": best_c_name, "features": fsets["causal_lag_forecast"], "metrics": res_c.iloc[0].to_dict()},
+    )
+
+    # Reload sanity checks on held-out test examples
+    loaded_est = load_model_artifact(ohlc_path)
+    loaded_fc = load_model_artifact(forecast_path)
+    fc_nov20 = forecast_next_month_close(loaded_fc, df_raw.iloc[:-1])
+    fc_dec20 = forecast_next_month_close(loaded_fc, df_raw)
+    print(f"\nSaved Estimation Artifacts -> {ohlc_path.name}, {ridge_path.name}")
+    print(f"Saved Forecast Artifact   -> {forecast_path.name}")
+    print(f"Track A Held-Out Nov-20 Sanity Pred: {loaded_est['model'].predict(X_te_a.tail(1))[0]:.2f} (Actual: {y_te_a.iloc[-1]:.2f})")
+    print(f"Track C Held-Out Nov-20 Forecast   : {fc_nov20} (Actual: {df_raw['Close'].iloc[-1]:.2f})")
+    print(f"Track C Next-Month Dec-20 Forecast : {fc_dec20}")
 
 
 if __name__ == "__main__":

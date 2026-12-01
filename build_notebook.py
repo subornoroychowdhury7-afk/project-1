@@ -45,14 +45,14 @@ Yes Bank Limited, once one of India's fastest-growing private sector banks, expe
 This project builds an end-to-end, production-grade regression and forecasting pipeline on **185 continuous monthly records (`Jul-2005` to `Nov-2020`)** to predict Yes Bank's monthly closing stock price (`Close`) and evaluate how linear, regularized, target-conditioned, and tree-based ensemble models perform across structural market regimes.
 
 Following the project architecture, the workflow progresses through six disciplined stages:
-1. **Exploratory Data Analysis (UBM Rule - Univariate, Bivariate, Multivariate):** Sixteen visualizations covering monthly candlestick structure, 3M/6M/12M moving averages, return distributions, crisis regime shifts, `Close(n)` vs `Open(n+1)` continuity, correlation heatmaps, pair plots, and Variance Inflation Factor (VIF) multicollinearity diagnostics.
-2. **Data Clean-up & Integrity Audit:** Programmatic verification confirming **0 missing values**, **0 duplicate rows/dates**, **0 non-positive prices**, **0 OHLC boundary violations**, and **0 missing monthly intervals**. We also document a minor data-dictionary typo in the reference brief (which mislabeled `Close` and daily vs. monthly granularity).
-3. **Statistical Hypothesis Testing:** Formal validation of three hypotheses: (H1) near-perfect continuity between prior month `Close(n)` and next month `Open(n+1)` ($r = 0.99995, p < 10^{-100}$); (H2) significant post-September 2018 regime shift in monthly returns (median `+2.85%` pre-crisis vs `-8.49%` post-crisis, Mann-Whitney $p = 0.0058$) and a >4x jump in relative intra-month volatility ($p = 1.35 \\times 10^{-7}$); and (H3) non-stationarity of raw `Close` (ADF $p = 0.3291$) resolved by log-differencing (ADF $p = 1.29 \\times 10^{-21}$).
-4. **Feature Engineering & Pre-processing:** Strictly causal lag/rolling indicators (`Prev_Close`, `MA_3`, `MA_6`, `MA_12`, `Volatility_3M`, `Open_Gap`), decollinearized OHLC transforms (`Mid_Price`, `HL_Range`, `Open_Position`) reducing max VIF from **81.93** to **2.14**, chronological **80/20 train-test splitting** (`Jul-05 to Oct-17` train vs `Nov-17 to Nov-20` test covering the full 2018 crash), and leakage-free `StandardScaler` + `log1p` target-feature conditioning inside Scikit-Learn `Pipeline`s.
-5. **Multi-Track Modeling & Hyperparameter Tuning:** Systematic benchmarking with `TimeSeriesSplit` cross-validation across Linear, Ridge, Lasso, ElasticNet, Log-Log Ridge, Random Forest, Gradient Boosting, and XGBoost on three experimental tracks: **Track A (Base OHLC)**, **Track B (Decollinearized Features)**, and **Track C (Purely Causal 1-Month-Ahead Forecasting without current-month Open/High/Low)**.
-6. **Explainability & Deployment Readiness:** SHAP and standardized-coefficient interpretability, residual diagnostics, bootstrap 95% confidence intervals, `joblib` serialization, and unseen-data reload verification.
+1. **Exploratory Data Analysis (UBM Rule - Univariate, Bivariate, Multivariate):** Twenty visualizations covering monthly candlestick structure, 3M/6M/12M moving averages, underwater drawdowns, ACF/PACF correlograms, return distributions, crisis regime shifts, `Close(n)` vs `Open(n+1)` continuity, correlation heatmaps, pair plots, and Variance Inflation Factor (VIF) multicollinearity diagnostics.
+2. **Data Clean-up & Integrity Audit:** Programmatic verification confirming **0 missing values**, **0 duplicate rows/dates**, **0 non-positive prices**, **0 OHLC boundary violations**, and **0 missing monthly intervals**, while documenting minor data-dictionary typos in the reference brief.
+3. **Time-Series-Aware Hypothesis Testing:** (H1) continuity between prior `Close(n)` and next `Open(n+1)` ($r = 0.99995, p < 10^{-100}$); (H2) Newey-West HAC autocorrelation-robust tests (`p = 0.0118` returns; `p = 7.97e-8` log relative volatility) plus exploratory Mann-Whitney U checks showing post-Sep 2018 regime shifts; and (H3) raw `Close` non-stationarity (ADF $p = 0.3291$) resolved by log-differencing (ADF $p = 1.29 \\times 10^{-21}$).
+4. **Feature Engineering & Pre-processing:** Strictly causal lag/rolling indicators (`Prev_Close`, `MA_3`, `MA_6`, `MA_12`, `Volatility_3M`), decollinearized OHLC transforms reducing max VIF from **81.93** to **2.14**, chronological **80/20 splitting** (`Jul-05 to Oct-17` train vs `Nov-17 to Nov-20` test), and leakage-free `StandardScaler` + `log1p` target conditioning.
+5. **CV-Selected Multi-Track Modeling:** Strict **`TimeSeriesSplit(5)` `CV_RMSE`** model selection inside `X_train` (zero test peeking!) explicitly separating **Track A/B Contemporaneous Estimation** (`Open_t, High_t, Low_t -> Close_t`) from **Track C Genuine 1-Month-Ahead Causal Forecasting** (`t-1..t-12 -> Close_t` before month $t$ begins).
+6. **Explainability, Block Bootstrap & Deployment Readiness:** SHAP and standardized-coefficient interpretability, **Moving Block Bootstrap (`b=3`) 95% CIs**, and `joblib` persistence for **both** Track A estimation and Track C forecasting (`forecast_next_month_close`), verified on held-out test examples.
 
-**Headline Results:** On Track A, **`Ridge_Tuned`** achieves **Test RMSE = INR 15.82**, **MAE = INR 9.78**, **$R^2 = 0.9848$**, and **`Ridge_LogLog_Tuned`** reduces percentage error (**MAPE**) by **29% relatively** from **11.88% down to 8.42%** (**MAE = INR 9.59**, **$R^2 = 0.9847$**). Crucially, tree ensembles underperform linear regularized models on Track A (`XGBoost_Tuned` RMSE = INR 27.47) due to inability to extrapolate smoothly above training price ceilings and overfitting. On purely causal 1-month-ahead forecasting (Track C), `XGBoost_Baseline` (`RMSE INR 37.12`, $R^2 = 0.9136$) and `XGBoost_Tuned` (`RMSE INR 37.85`, $R^2 = 0.9101$) beat both Rolling `ARIMA(1,1,1)` (**INR 39.12**) and naive persistence (**INR 39.35**), proving that while historical lags capture momentum, sudden governance shocks require external news/fundamental signals.
+**Headline Results:** Selected strictly by `TimeSeriesSplit` `CV_RMSE`, **`Ridge_LogLog_Tuned`** (`CV_RMSE = 5.23`) wins Track A estimation with **Test RMSE = INR 15.86**, **MAE = INR 9.59**, **$R^2 = 0.9847$**, and **MAPE = 8.42%** (Moving Block Bootstrap 95% CI: `[5.54%, 12.11%]`). On Track C genuine 1-month-ahead forecasting, predicting stationary log-returns resolves tree non-stationarity in CV: **`Return_XGBoost_Tuned`** wins strict `CV_RMSE` (**11.90**, beating Naive Persistence **12.04** and Lasso **12.38**) and delivers **Test RMSE = INR 41.09** ($R^2 = 0.8941$, **MAPE = 24.14%**), while post-hoc comparison with Rolling `ARIMA(1,1,1)` (**INR 39.12**) confirms exogenous governance shocks require external news/regulatory triggers.
 """))
 
     cells.append(md("""
@@ -117,6 +117,7 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 import shap
+import statsmodels.api as sm
 from scipy import stats
 from sklearn.compose import TransformedTargetRegressor
 from sklearn.decomposition import PCA
@@ -140,7 +141,9 @@ from src.modeling import (
     chronological_split,
     compute_regression_metrics,
     evaluate_model_suite,
+    forecast_next_month_close,
     load_model_artifact,
+    moving_block_bootstrap_ci,
     save_model_artifact,
 )
 from src.visualization import (
@@ -890,11 +893,12 @@ Because stock prices are right-skewed (`skew = 1.26`), pairing Pearson $r$ with 
     cells.append(md("""
 ### Hypothetical Statement - 2
 #### 1. State Your research hypothesis as a null hypothesis and alternate hypothesis.
-- **$H_0$ (Null Hypothesis):** The September 2018 Rana Kapoor governance crisis did **not** change the distribution of Yes Bank's monthly returns (`Monthly_Return_Pct`) or relative intra-month volatility (`HL_Pct_Range`).
-- **$H_1$ (Alternate Hypothesis):** Monthly returns and relative intra-month volatility differ significantly between Pre-Crisis (`Jul-05 to Aug-18`) and Post-Crisis (`Sep-18 to Nov-20`) regimes.
+- **$H_0$ (Null Hypothesis):** Mean monthly return (`Monthly_Return_Pct`) and log relative intra-month volatility (`ln(HL_Pct_Range)`) do not differ between Pre-Crisis (`Jul-05 to Aug-18`) and Post-Crisis (`Sep-18 to Nov-20`) periods.
+- **$H_1$ (Alternate Hypothesis):** There is a statistically significant regime shift in monthly returns and log relative volatility after September 2018 (evaluated as **exploratory regime evidence**, not proof that a single event caused the entire difference).
 #### 2. Perform an appropriate statistical test.
 """))
     cells.append(code("""
+# Exploratory non-parametric Mann-Whitney U tests
 pre_ret = df.loc[df["Post_Crisis_Flag"] == 0, "Monthly_Return_Pct"].dropna()
 post_ret = df.loc[df["Post_Crisis_Flag"] == 1, "Monthly_Return_Pct"].dropna()
 u_ret, p_ret = stats.mannwhitneyu(pre_ret, post_ret, alternative="two-sided")
@@ -903,15 +907,28 @@ pre_vol = df.loc[df["Post_Crisis_Flag"] == 0, "HL_Pct_Range"].dropna()
 post_vol = df.loc[df["Post_Crisis_Flag"] == 1, "HL_Pct_Range"].dropna()
 u_vol, p_vol = stats.mannwhitneyu(pre_vol, post_vol, alternative="two-sided")
 
-print(f"Monthly Return %  -> Pre Median: {pre_ret.median():.2f}%, Post Median: {post_ret.median():.2f}% | Mann-Whitney U={u_ret:.1f}, p={p_ret:.4f}")
-print(f"Relative Vol      -> Pre Mean:   {pre_vol.mean():.3f}, Post Mean:   {post_vol.mean():.3f} | Mann-Whitney U={u_vol:.1f}, p={p_vol:.3e}")
-print("Decision:", "REJECT H0 (Significant regime shift in returns & volatility)" if (p_ret < 0.05 and p_vol < 0.05) else "PARTIAL/FAIL")
+# Time-series-aware Newey-West HAC OLS tests (maxlags=3 accounts for serial autocorrelation)
+ret_sub = df[["Monthly_Return_Pct", "Post_Crisis_Flag"]].dropna()
+hac_ret = sm.OLS(ret_sub["Monthly_Return_Pct"], sm.add_constant(ret_sub["Post_Crisis_Flag"])).fit(
+    cov_type="HAC", cov_kwds={"maxlags": 3}
+)
+vol_sub = df[["HL_Pct_Range", "Post_Crisis_Flag"]].dropna()
+hac_logvol = sm.OLS(np.log(vol_sub["HL_Pct_Range"]), sm.add_constant(vol_sub["Post_Crisis_Flag"])).fit(
+    cov_type="HAC", cov_kwds={"maxlags": 3}
+)
+
+print(f"[Exploratory MWU] Monthly Return % -> Pre Med: {pre_ret.median():.2f}%, Post Med: {post_ret.median():.2f}% | U={u_ret:.1f}, p={p_ret:.4f}")
+print(f"[Exploratory MWU] Relative Vol     -> Pre Mean: {pre_vol.mean():.3f}, Post Mean: {post_vol.mean():.3f} | U={u_vol:.1f}, p={p_vol:.3e}")
+print(f"[Time-Series HAC] Return shift     -> coef={hac_ret.params['Post_Crisis_Flag']:.4f} pp/mo, HAC SE={hac_ret.bse['Post_Crisis_Flag']:.4f}, p={hac_ret.pvalues['Post_Crisis_Flag']:.4f}")
+print(f"[Time-Series HAC] Log-Vol shift    -> coef={hac_logvol.params['Post_Crisis_Flag']:.4f}, HAC SE={hac_logvol.bse['Post_Crisis_Flag']:.4f}, p={hac_logvol.pvalues['Post_Crisis_Flag']:.3e}")
+print("Decision:", "REJECT H0 under both HAC & exploratory tests (evidence of structural regime difference)" if (hac_ret.pvalues['Post_Crisis_Flag'] < 0.05 and hac_logvol.pvalues['Post_Crisis_Flag'] < 0.05) else "PARTIAL")
 """))
     cells.append(md("""
 ##### Which statistical test have you done to obtain P-Value?
-**Two-sided Mann-Whitney U test** on both `Monthly_Return_Pct` ($p = 0.0058$) and `HL_Pct_Range` ($p = 1.354 \\times 10^{-7}$).
-##### Why did you choose the specific statistical test?
-Financial returns and volatility ratios exhibit fat tails and unequal sample sizes (157/158 Pre-Crisis vs 27 Post-Crisis months), making the non-parametric Mann-Whitney U test strictly more reliable than an equal-variance t-test. We **reject $H_0$** for both returns and relative volatility!
+1. **Time-Series-Aware Newey-West HAC OLS Regression** (`maxlags = 3`): tests regime mean shift while correcting standard errors for autocorrelation and heteroskedasticity (`Monthly_Return_Pct`: `coef = -10.49 pp/mo, p = 0.0118`; `ln(HL_Pct_Range)`: `coef = +0.8788, p = 7.97e-8`).
+2. **Exploratory Mann-Whitney U Tests** (`p = 0.0058` on returns; `p = 1.35e-7` on relative volatility).
+##### Why did you choose these tests & scope caveats?
+Standard Mann-Whitney U assumes independent observations, which monthly financial time series can violate via autocorrelation. Pairing exploratory rank tests with **Newey-West HAC** inference validates the regime shift rigorously without assuming i.i.d. independence—while properly interpreting the result as **exploratory evidence of a structural regime difference** rather than causal proof that one single news event caused every subsequent move.
 """))
 
     cells.append(md("""
@@ -1040,25 +1057,32 @@ print(f"Test  Close range: INR {y_te_demo.min():.2f} - {y_te_demo.max():.2f}")
     # ------------------------------------------------------------------
     cells.append(md("## ***7. ML Model Implementation***"))
     cells.append(md("""
-We evaluate all candidate models systematically across our three experimental tracks using identical chronological splits and **`TimeSeriesSplit(n_splits=5)`** cross-validation:
-- **Track A (`Base OHLC: Open, High, Low -> Close`):** Benchmark intra-month closing price estimation.
-- **Track B (`Decollinearized OHLC + Causal Lags -> Close`):** Low-multicollinearity (`VIF < 2.15`) feature set.
-- **Track C (`Purely Causal 1-Month-Ahead Forecasting`):** Predicting `Close_t` using **only `t-1` and earlier history** (answering whether time-series/lag models can handle sudden corporate fraud crashes).
+We strictly distinguish **contemporaneous estimation** from **genuine ahead-of-month forecasting**, and **select champion models exclusively via `TimeSeriesSplit(n_splits=5)` `CV_RMSE` inside `X_train`** (zero test-set peeking!):
+- **Track A — Contemporaneous OHLC Estimation (`Open_t, High_t, Low_t -> Close_t`):** Intra-month estimation benchmarking how `Close_t` relates to same-month trading bounds (note: `High_t` and `Low_t` are only fully known once month $t$ finishes).
+- **Track B — Contemporaneous Decollinearized Estimation (`VIF < 2.15`):** Tests low-multicollinearity same-month + lagged features.
+- **Track C — Genuine 1-Month-Ahead Causal Forecasting (`t-1..t-12 -> Close_t`):** Predicts `Close_t` **before month $t$ begins** using strictly historical OHLC lags, moving averages, volatility, and calendar encodings—including **stationary log-return target models (`LogReturnTargetRegressor`)** so tree ensembles generalize across CV price trends!
 """))
 
-    cells.append(md("### Run Full Track A, Track B, and Track C Model Suites"))
+    cells.append(md("### Run Full Track A, Track B, and Track C Suites (Sorted Strictly by `CV_RMSE`)"))
     cells.append(code("""
-# Track A
+# Track A: Contemporaneous Estimation
 X_tr_a, X_te_a, y_tr_a, y_te_a, d_tr_a, d_te_a = chronological_split(df, fsets["ohlc_base"])
 res_a, models_a, preds_a = evaluate_model_suite(X_tr_a, X_te_a, y_tr_a, y_te_a)
 
-# Track B
+# Track B: Contemporaneous Decollinearized Estimation
 X_tr_b, X_te_b, y_tr_b, y_te_b, d_tr_b, d_te_b = chronological_split(df, fsets["ohlc_decollinearized"])
 res_b, models_b, preds_b = evaluate_model_suite(X_tr_b, X_te_b, y_tr_b, y_te_b)
 
-# Track C (with Naive Persistence & Classical Rolling ARIMA(1,1,1) Time-Series Benchmark)
+# Track C: Genuine 1-Month-Ahead Forecasting (with stationary log-return models + ARIMA/Naive benchmarks)
 X_tr_c, X_te_c, y_tr_c, y_te_c, d_tr_c, d_te_c = chronological_split(df, fsets["causal_lag_forecast"])
-res_c, models_c, preds_c = evaluate_model_suite(X_tr_c, X_te_c, y_tr_c, y_te_c)
+res_c, models_c, preds_c = evaluate_model_suite(
+    X_tr_c, X_te_c, y_tr_c, y_te_c, include_return_models=True
+)
+tscv_c = TimeSeriesSplit(n_splits=5)
+naive_cv_rmse = float(np.mean([
+    np.sqrt(np.mean((y_tr_c.iloc[val] - X_tr_c["Prev_Close"].iloc[val]) ** 2))
+    for _, val in tscv_c.split(X_tr_c)
+]))
 naive_metrics = compute_regression_metrics(y_te_c, X_te_c["Prev_Close"], n_features=1)
 
 # Classical Rolling 1-Step-Ahead ARIMA(1,1,1) on exact Track C Test dates
@@ -1076,68 +1100,58 @@ with warnings.catch_warnings():
 arima_preds = np.array(arima_preds)
 arima_metrics = compute_regression_metrics(test_series_c.values, arima_preds, n_features=2)
 
-print("=== TRACK A: BASE OHLC RESULTS ===")
+print("=== TRACK A: CONTEMPORANEOUS ESTIMATION (SORTED BY CV_RMSE) ===")
 display(res_a)
-print("=== TRACK B: DECOLLINEARIZED RESULTS ===")
+print("=== TRACK B: CONTEMPORANEOUS DECOLLINEARIZED ESTIMATION (SORTED BY CV_RMSE) ===")
 display(res_b)
-print("=== TRACK C: PURELY CAUSAL 1-MONTH-AHEAD FORECASTING RESULTS ===")
-print("Naive Persistence (Close_{t-1} -> Close_t):", naive_metrics)
-print("Rolling 1-Step ARIMA(1,1,1)              :", arima_metrics)
+print("=== TRACK C: GENUINE 1-MONTH-AHEAD FORECASTING (SORTED BY CV_RMSE) ===")
+print(f"Naive Persistence (Close_{{t-1}} -> Close_t): CV_RMSE={naive_cv_rmse:.4f} | Test={naive_metrics}")
+print(f"Rolling 1-Step ARIMA(1,1,1) [Post-Hoc TS]   : Test={arima_metrics}")
 display(res_c)
 """))
 
-    cells.append(md("### ML Model - 1: Linear & Regularized Regression Family (OLS, Ridge, Lasso, ElasticNet, Log-Log Ridge)"))
+    cells.append(md("### ML Model - 1: Linear & Regularized Regression Family (Track A Estimation)"))
     cells.append(code("""
-# Evaluation metric chart for Linear & Regularized family (Track A)
-lin_models = ["LinearRegression_Baseline", "Ridge_Tuned", "Lasso_Tuned", "ElasticNet_Tuned", "Ridge_LogLog_Tuned"]
+# Evaluation metric chart: CV_RMSE (selection metric) vs Test_MAPE_Pct (post-selection)
+lin_models = ["Ridge_LogLog_Tuned", "LinearRegression_Baseline", "Ridge_Tuned", "Lasso_Tuned", "ElasticNet_Tuned"]
 lin_df = res_a[res_a["Model"].isin(lin_models)].copy()
 
 fig, axes = plt.subplots(1, 2, figsize=(13, 4.5))
-sns.barplot(data=lin_df, x="Test_RMSE", y="Model", palette="Blues_d", ax=axes[0])
-axes[0].set_title("ML Model Family 1: Test RMSE (INR) - Lower is Better")
-axes[0].set_xlim(15.0, 16.5)
+sns.barplot(data=lin_df, x="CV_RMSE", y="Model", palette="Blues_d", ax=axes[0])
+axes[0].set_title("Model Family 1: TimeSeriesSplit CV RMSE (Selection Metric)")
+axes[0].set_xlim(4.8, 5.7)
 
-sns.barplot(data=lin_df, x="Test_MAPE_Pct", y="Model", palette="Teal_d" if False else "Greens_d", ax=axes[1])
-axes[1].set_title("ML Model Family 1: Test MAPE (%) - Log-Log Cuts Error by 29%!")
+sns.barplot(data=lin_df, x="Test_MAPE_Pct", y="Model", palette="Greens_d", ax=axes[1])
+axes[1].set_title("Model Family 1: Held-Out Test MAPE (%) - Log-Log Cuts Error by 29%!")
 fig.tight_layout()
 fig.savefig(FIG_DIR / "17_model1_linear_family_scores.png", bbox_inches="tight")
 plt.show()
 
-# Print tuned Ridge alpha
-ridge_pipe = models_a["Ridge_Tuned"]
-print("Best Ridge alpha:", ridge_pipe.named_steps["model"].alpha)
+best_a_name = res_a.iloc[0]["Model"]
+print(f"CV-Selected Track A Champion: {best_a_name} (CV_RMSE={res_a.iloc[0]['CV_RMSE']:.4f})")
+print("Best Ridge alpha:", models_a["Ridge_Tuned"].named_steps["model"].alpha)
 print("Best Lasso alpha:", models_a["Lasso_Tuned"].named_steps["model"].alpha)
 """))
     cells.append(md("""
 #### 1. Explain the ML Model used and it's performance using Evaluation metric Score Chart.
-- **OLS Linear Regression (`Baseline`):** Achieves Test RMSE **INR 15.82**, Test MAE **INR 9.78**, Test $R^2$ **0.9848**, and MAPE **11.88%**.
-- **Ridge (`L2`), Lasso (`L1`), & ElasticNet (`L1+L2`):** Regularization stabilizes correlated OHLC coefficients (`Ridge_Tuned` RMSE **INR 15.82**, $R^2 = 0.9848$).
-- **Log-Log Ridge (`Target & Feature Conditioned`):** Transforming both OHLC inputs and `Close` with `log1p` maintains $R^2 = 0.9847$ (RMSE **INR 15.86**) while reducing **Test MAE to INR 9.59** and slashing **Test MAPE from 11.88% to 8.42%**!
-#### 2. Cross- Validation & Hyperparameter Tuning
-- **Technique Used:** `GridSearchCV` paired with **`TimeSeriesSplit(n_splits=5)`** optimizing `neg_root_mean_squared_error` across log-spaced regularization grids (`alpha`).
-- **Improvement:** `Ridge_Tuned` edges out unregularized OLS slightly in RMSE while guaranteeing numerical stability under VIF > 80; `Ridge_LogLog_Tuned` delivers a decisive **3.46 percentage-point MAPE improvement** across the post-crash INR 12-40 regime.
+- **CV-Selected Champion (`Ridge_LogLog_Tuned`):** Achieves the lowest `TimeSeriesSplit` **`CV_RMSE = 5.23`** on training folds (`2005–2017`). On the untouched held-out test set (`2017–2020`), it delivers **Test RMSE = INR 15.86**, **lowest Test MAE = INR 9.59**, **$R^2 = 0.9847$**, and **Test MAPE = 8.42%**.
+- **OLS / Ridge / Lasso / ElasticNet (`Raw Scale`):** `Ridge_Tuned` (`CV_RMSE = 5.34`, Test RMSE **INR 15.82**, $R^2 = 0.9848$) delivers nearly identical rupee RMSE while `Ridge_LogLog_Tuned` cuts relative percentage error (**MAPE**) by **29% relatively** (`11.88% -> 8.42%`) across the INR 12-40 crash zone.
+#### 2. Cross-Validation, Hyperparameter Tuning & Business Impact
+- `GridSearchCV` over log-spaced `alpha` with **`TimeSeriesSplit(n_splits=5)`** ensures model choice never sees held-out test data. Lower MAPE ensures a ₹2 error at ₹15 (13%) is prevented just as carefully as a ₹20 error at ₹350.
 """))
 
     cells.append(md("### ML Model - 2: Random Forest Regressor (Bagging Ensemble)"))
     cells.append(code("""
 rf_df = res_a[res_a["Model"].isin(["RandomForest_Baseline", "RandomForest_Tuned"])].copy()
 fig, axes = plt.subplots(1, 2, figsize=(12, 4.2))
-rf_melt = rf_df.melt(id_vars="Model", value_vars=["Train_RMSE", "Test_RMSE"], var_name="Split", value_name="RMSE")
+rf_melt = rf_df.melt(id_vars="Model", value_vars=["CV_RMSE", "Test_RMSE"], var_name="Split", value_name="RMSE")
 sns.barplot(data=rf_melt, x="Model", y="RMSE", hue="Split", palette=["#4c72b0", "#dd8452"], ax=axes[0])
-axes[0].set_title("Random Forest: Train vs Test RMSE (Overfitting & Extrapolation Gap)")
+axes[0].set_title("Random Forest: CV RMSE vs Test RMSE (Extrapolation Gap)")
 
-# Visualize actual vs predicted around the 2018 peak
-fig_avp = plot_actual_vs_predicted(
-    d_te_a, y_te_a,
-    {"Ridge_Tuned": preds_a["Ridge_Tuned"], "RandomForest_Tuned": preds_a["RandomForest_Tuned"]},
-    title="Ridge vs Random Forest on Test Period (Nov 2017 - Nov 2020)",
-    save_path=None,
-)
-plt.close(fig_avp)
 axes[1].plot(d_te_a, y_te_a, label="Actual Close", color="black", lw=2.2)
 axes[1].plot(d_te_a, preds_a["RandomForest_Tuned"], label="RandomForest_Tuned", color="#e31a1c", ls="--", lw=1.8)
-axes[1].plot(d_te_a, preds_a["Ridge_Tuned"], label="Ridge_Tuned", color="#1f78b4", ls="-.", lw=1.8)
-axes[1].set_title("Test Trajectory: Tree Ceiling vs Linear Extrapolation")
+axes[1].plot(d_te_a, preds_a["Ridge_LogLog_Tuned"], label="Ridge_LogLog_Tuned", color="#1f78b4", ls="-.", lw=1.8)
+axes[1].set_title("Held-Out Trajectory: Tree Ceiling vs Log-Log Linear Extrapolation")
 axes[1].legend()
 fig.tight_layout()
 fig.savefig(FIG_DIR / "18_model2_random_forest.png", bbox_inches="tight")
@@ -1145,28 +1159,25 @@ plt.show()
 """))
     cells.append(md("""
 #### 1. Explain the ML Model used and it's performance using Evaluation metric Score Chart.
-Random Forest averages decorrelated bootstrap decision trees. On Track A, `RandomForest_Baseline` yields Test RMSE **INR 21.18** ($R^2 = 0.9727$, MAPE **15.83%**), noticeably worse than Ridge (`INR 15.82`).
-#### 2. Cross- Validation & Hyperparameter Tuning
-`RandomizedSearchCV` (25 iterations, `TimeSeriesSplit(n_splits=5)`) over `n_estimators`, `max_depth`, `min_samples_split`, `min_samples_leaf`, and `max_features` reduced train overfitting (`Train RMSE` moved from `3.38` to `6.93`), giving Test RMSE **INR 21.44** ($R^2 = 0.9720$).
-#### 3. Why did Random Forest trail Ridge? (Business Impact)
-**Decision trees cannot extrapolate beyond the training set's maximum target value (INR 361.96).** When Yes Bank hit INR 367.90–404.00 in mid-2018 inside the test set, Random Forest predictions hit a hard flat ceiling, inflating error during peak market valuations.
+Random Forest averages bootstrap decision trees. On Track A, `RandomForest_Baseline` (`CV_RMSE = 36.78`) and `RandomForest_Tuned` (`CV_RMSE = 36.70`) underperform regularized linear models by **7x on CV RMSE** (held-out Test RMSE **INR 21.61**, $R^2 = 0.9716$).
+#### 2. Cross-Validation & Hyperparameter Tuning / Business Impact
+`RandomizedSearchCV` (`TimeSeriesSplit(5)`) reduced training overfitting (`Train RMSE` `3.38 -> 4.09`), yet tree ensembles **cannot extrapolate beyond training target ceilings** (`INR 361.96`), disqualifying raw-level RF on Track A CV.
 """))
 
-    cells.append(md("### ML Model - 3: XGBoost & Gradient Boosting Regressors (Boosting Ensembles)"))
+    cells.append(md("### ML Model - 3: Boosting Ensembles & Genuine 1-Month-Ahead Causal Forecasting (Track C)"))
     cells.append(code("""
 boost_df = res_a[res_a["Model"].isin(["XGBoost_Baseline", "XGBoost_Tuned", "GradientBoosting_Tuned"])].copy()
-fig, axes = plt.subplots(1, 2, figsize=(13, 4.5))
-b_melt = boost_df.melt(id_vars="Model", value_vars=["Train_RMSE", "Test_RMSE"], var_name="Split", value_name="RMSE")
+fig, axes = plt.subplots(1, 2, figsize=(13.5, 4.6))
+b_melt = boost_df.melt(id_vars="Model", value_vars=["CV_RMSE", "Test_RMSE"], var_name="Split", value_name="RMSE")
 sns.barplot(data=b_melt, x="Model", y="RMSE", hue="Split", palette=["#2ca02c", "#d62728"], ax=axes[0])
-axes[0].set_title("Track A Boosting: Train vs Test RMSE")
+axes[0].set_title("Track A Boosting: CV RMSE vs Test RMSE")
 axes[0].tick_params(axis="x", rotation=12)
 
-# Track C comparison (Classical ARIMA(1,1,1) vs Naive Persistence vs ML Lag Models)
-top_c = res_c.head(5).copy()
-sns.barplot(data=top_c, x="Test_RMSE", y="Model", palette="viridis", ax=axes[1])
-axes[1].axvline(naive_metrics["RMSE"], color="red", linestyle="--", lw=1.5, label=f"Naive Persistence ({naive_metrics['RMSE']:.2f})")
-axes[1].axvline(arima_metrics["RMSE"], color="#ff7f00", linestyle=":", lw=1.8, label=f"Rolling ARIMA(1,1,1) ({arima_metrics['RMSE']:.2f})")
-axes[1].set_title("Track C (1-Month-Ahead Causal Forecast): XGBoost Beats ARIMA & Naive!")
+# Track C CV_RMSE comparison showing why Return_XGBoost_Tuned wins strict CV selection
+top_c = res_c.head(6).copy()
+sns.barplot(data=top_c, x="CV_RMSE", y="Model", palette="viridis", ax=axes[1])
+axes[1].axvline(naive_cv_rmse, color="red", linestyle="--", lw=1.5, label=f"Naive Persistence CV ({naive_cv_rmse:.2f})")
+axes[1].set_title("Track C Genuine Forecasting: CV RMSE Selection (Return_XGBoost Wins!)")
 axes[1].legend(fontsize=8.5)
 fig.tight_layout()
 fig.savefig(FIG_DIR / "19_model3_boosting_trackA_vs_trackC.png", bbox_inches="tight")
@@ -1174,90 +1185,92 @@ plt.show()
 """))
     cells.append(md("""
 #### 1. Explain the ML Model used and it's performance using Evaluation metric Score Chart.
-- On **Track A (OHLC)**, `GradientBoosting_Tuned` achieves Test RMSE **INR 20.78** ($R^2 = 0.9737$) and `XGBoost_Tuned` achieves Test RMSE **INR 27.47** ($R^2 = 0.9541$) despite near-zero `Train_RMSE` (**INR 1.05**)—a classic signature of tree overfitting + boundary clamping on continuous linear price manifolds.
-- Conversely, on **Track C (Purely Causal 1-Month-Ahead Forecasting without current month Open/High/Low)**, **`XGBoost_Baseline` (Test RMSE = INR 37.12, $R^2 = 0.9136$)** and **`XGBoost_Tuned` (Test RMSE = INR 37.85, $R^2 = 0.9101$)** lead the benchmark, **beating both Classical Rolling `ARIMA(1,1,1)` (RMSE INR 39.12, $R^2 = 0.9040$) and the Naive Persistence baseline (`Close_{t-1}`, RMSE INR 39.35, $R^2 = 0.9028$)**!
-#### 2. Cross-Validation & Hyperparameter Tuning / Improvement Check
-`RandomizedSearchCV` (25 iterations, `TimeSeriesSplit(n_splits=5)`) over tree depth, learning rate, subsampling, and L1/L2 leaf regularization highlights an insightful non-stationary regime phenomenon: because the 2006–2017 CV folds were predominantly bullish, CV-selected parameters fit the pre-crisis slope more tightly (`Train RMSE 1.17` vs `1.26`), whereas the simpler `XGBoost_Baseline` generalized marginally better across the post-2018 collapse (`Test RMSE 37.12` vs `37.85`). On Track A, tree models still trailed linear models due to out-of-range extrapolation limits.
-#### 3. Business Impact of Evaluation Metrics
-- **RMSE (INR)** penalizes large rupee-value forecast misses (critical during sharp INR 160+ crashes like Sep 2018).
-- **MAE (INR)** gives linear average error per share for routine portfolio valuation.
-- **MAPE (%)** measures scale-independent accuracy—vital because a INR 10 miss at INR 15 (67%) is disastrous compared to a INR 10 miss at INR 350 (2.9%).
-- **Adjusted $R^2$** guards against adding redundant correlated features.
+- On **Track A (Estimation)**, raw-level `GradientBoosting_Tuned` (`CV_RMSE = 36.06`, Test RMSE **INR 20.78**) and `XGBoost_Tuned` (`CV_RMSE = 37.49`, Test RMSE **INR 27.50**) fail CV selection due to monotonic trend clamping.
+- On **Track C (Genuine 1-Month-Ahead Causal Forecasting)**, predicting raw prices gave tree ensembles terrible expanding-CV RMSE (`44.9–54.3`). Reformulating the target into **stationary log-returns (`LogReturnTargetRegressor`)** fixed CV extrapolation: **`Return_XGBoost_Tuned`** won strict `TimeSeriesSplit` CV (**`CV_RMSE = 11.90`**, beating Naive Persistence **`12.04`** and Lasso **`12.38`**) and achieved **Test RMSE = INR 41.09, MAE = INR 25.37, $R^2 = 0.8941$, MAPE = 24.14%** on the untouched 2018–2020 crash!
+- **Post-Hoc Diagnostic Comparison (Not Used for Selection):** For transparency, Rolling 1-Step `ARIMA(1,1,1)` scored Test RMSE **INR 39.12** ($R^2 = 0.9040$), Naive Persistence **INR 39.35**, and unadjusted `XGBoost_Baseline` **INR 37.12** (though it had `CV_RMSE = 54.26`). Crucially, **every** pure lag model incurs ~₹37–41 error because sudden fraud shocks (`Sep-18 -46.6%`, `Apr-19 -38.9%`) are absent from historical prices.
+#### 2. Business Impact of Evaluation Metrics
+- **CV_RMSE (Training Folds Only)** prevents selection bias on the held-out test set.
+- **Test RMSE & MAE** measure rupee exposure; **Test MAPE** evaluates scale fairness across ₹360 peaks and ₹12 troughs.
 """))
 
     cells.append(md("### Comprehensive Model Comparison & Final Selection"))
     cells.append(code("""
-# Master comparison chart across Track A models
+# Master comparison chart across Track A models (CV_RMSE + Held-Out Test MAPE)
 fig, axes = plt.subplots(1, 2, figsize=(14, 5))
-sns.barplot(data=res_a, x="Test_RMSE", y="Model", palette="coolwarm", ax=axes[0])
-axes[0].set_title("Track A All Models: Test RMSE (INR)")
+sns.barplot(data=res_a, x="CV_RMSE", y="Model", palette="coolwarm", ax=axes[0])
+axes[0].set_title("Track A Selection Metric: TimeSeriesSplit CV RMSE (INR)")
 
 sns.barplot(data=res_a.sort_values("Test_MAPE_Pct"), x="Test_MAPE_Pct", y="Model", palette="mako", ax=axes[1])
-axes[1].set_title("Track A All Models: Test MAPE (%)")
+axes[1].set_title("Track A Held-Out Test MAPE (%)")
 fig.tight_layout()
 fig.savefig(FIG_DIR / "20_all_models_comparison.png", bbox_inches="tight")
 plt.show()
 
-# Actual vs Predicted for Top-2 Recommended Production Models
-fig_top = plot_actual_vs_predicted(
-    d_te_a, y_te_a,
-    {"Ridge_Tuned (Best RMSE)": preds_a["Ridge_Tuned"], "Ridge_LogLog_Tuned (Best MAPE)": preds_a["Ridge_LogLog_Tuned"]},
-    title="Test Set Actual vs Predicted: Ridge_Tuned vs Ridge_LogLog_Tuned (Nov 2017 - Nov 2020)",
-    save_path=FIG_DIR / "21_final_actual_vs_predicted.png",
-)
+# Actual vs Predicted for CV-Selected Track A Estimator & Track C Forecaster
+fig, axes = plt.subplots(1, 2, figsize=(14.5, 4.8))
+axes[0].plot(d_te_a, y_te_a, label="Actual Close", color="#111111", lw=2.3, marker="o", ms=3.5)
+axes[0].plot(d_te_a, preds_a["Ridge_LogLog_Tuned"], label="Ridge_LogLog_Tuned (Track A CV Winner)", color="#1b9e77", ls="--", lw=1.9)
+axes[0].plot(d_te_a, preds_a["Ridge_Tuned"], label="Ridge_Tuned", color="#1f78b4", ls=":", lw=1.8)
+axes[0].set_title("Track A Estimation: Held-Out Trajectory (Nov 2017 - Nov 2020)")
+axes[0].set_ylabel("Close Price (INR)")
+axes[0].legend(fontsize=8.5)
+
+axes[1].plot(d_te_c, y_te_c, label="Actual Close", color="#111111", lw=2.3, marker="o", ms=3.5)
+axes[1].plot(d_te_c, preds_c["Return_XGBoost_Tuned"], label="Return_XGBoost_Tuned (Track C CV Winner)", color="#d95f02", ls="--", lw=1.9)
+axes[1].plot(test_series_c.index, arima_preds, label="Rolling ARIMA(1,1,1) [Post-Hoc]", color="#7570b3", ls=":", lw=1.7)
+axes[1].set_title("Track C 1-Month-Ahead Forecast: Held-Out Trajectory (Jan 2018 - Nov 2020)")
+axes[1].set_ylabel("Close Price (INR)")
+axes[1].legend(fontsize=8.5)
+
+fig.tight_layout()
+fig.savefig(FIG_DIR / "21_final_actual_vs_predicted.png", bbox_inches="tight")
 plt.show()
 """))
 
-    cells.append(md("### Residual Diagnostics & Bootstrap 95% Confidence Intervals"))
+    cells.append(md("### Residual Diagnostics & Moving Block Bootstrap 95% Confidence Intervals"))
     cells.append(code("""
-# Residual diagnostics for Ridge_Tuned and Ridge_LogLog_Tuned
-res_ridge = y_te_a - preds_a["Ridge_Tuned"]
+# Residual diagnostics for CV-Selected Champions (Track A: Ridge_LogLog_Tuned, Track C: Return_XGBoost_Tuned)
 res_loglog = y_te_a - preds_a["Ridge_LogLog_Tuned"]
+res_ridge = y_te_a - preds_a["Ridge_Tuned"]
 
 fig, axes = plt.subplots(1, 2, figsize=(13, 4.5))
-axes[0].scatter(preds_a["Ridge_Tuned"], res_ridge, alpha=0.8, color="#1f78b4", label="Ridge_Tuned")
-axes[0].scatter(preds_a["Ridge_LogLog_Tuned"], res_loglog, alpha=0.75, color="#1b9e77", marker="^", label="Ridge_LogLog_Tuned")
+axes[0].scatter(preds_a["Ridge_LogLog_Tuned"], res_loglog, alpha=0.85, color="#1b9e77", marker="^", label="Ridge_LogLog_Tuned (CV Winner)")
+axes[0].scatter(preds_a["Ridge_Tuned"], res_ridge, alpha=0.7, color="#1f78b4", label="Ridge_Tuned")
 axes[0].axhline(0, color="black", linestyle="--", lw=1.2)
-axes[0].set_title("Residuals vs Predicted Close Price (Test Set)")
+axes[0].set_title("Track A Residuals vs Predicted Close (Held-Out Test)")
 axes[0].set_xlabel("Predicted Close (INR)")
 axes[0].set_ylabel("Residual: Actual - Predicted (INR)")
 axes[0].legend()
 
-sns.histplot(res_ridge, kde=True, color="#1f78b4", alpha=0.5, label="Ridge_Tuned", ax=axes[1])
-sns.histplot(res_loglog, kde=True, color="#1b9e77", alpha=0.45, label="Ridge_LogLog_Tuned", ax=axes[1])
+sns.histplot(res_loglog, kde=True, color="#1b9e77", alpha=0.5, label="Ridge_LogLog_Tuned", ax=axes[1])
+sns.histplot(res_ridge, kde=True, color="#1f78b4", alpha=0.4, label="Ridge_Tuned", ax=axes[1])
 axes[1].axvline(0, color="black", linestyle="--")
-axes[1].set_title("Test Residual Error Distribution")
+axes[1].set_title("Track A Test Residual Distribution")
 axes[1].set_xlabel("Residual (INR)")
 axes[1].legend()
 fig.tight_layout()
 fig.savefig(FIG_DIR / "22_residual_diagnostics.png", bbox_inches="tight")
 plt.show()
 
-# Bootstrap 95% CIs on Test Set (1,000 resamples)
-rng = np.random.default_rng(42)
-for label, pred in [("Ridge_Tuned", preds_a["Ridge_Tuned"]), ("Ridge_LogLog_Tuned", preds_a["Ridge_LogLog_Tuned"])]:
-    rmses, mapes = [], []
-    n = len(y_te_a)
-    y_arr = y_te_a.to_numpy()
-    for _ in range(1000):
-        idx = rng.integers(0, n, size=n)
-        rmses.append(np.sqrt(mean_squared_error(y_arr[idx], pred[idx])))
-        mapes.append(mean_absolute_percentage_error(y_arr[idx], pred[idx]) * 100.0)
-    print(f"{label:20s} | RMSE 95% CI: [{np.percentile(rmses, 2.5):.2f}, {np.percentile(rmses, 97.5):.2f}] | MAPE 95% CI: [{np.percentile(mapes, 2.5):.2f}%, {np.percentile(mapes, 97.5):.2f}%]")
+# Moving Block Bootstrap (block_size=3 months, 2000 resamples) preserving autocorrelation
+for label, yt, yp in [
+    ("Track A | Ridge_LogLog_Tuned (CV Winner)", y_te_a, preds_a["Ridge_LogLog_Tuned"]),
+    ("Track A | Ridge_Tuned", y_te_a, preds_a["Ridge_Tuned"]),
+    ("Track C | Return_XGBoost_Tuned (CV Winner)", y_te_c, preds_c["Return_XGBoost_Tuned"]),
+]:
+    cis = moving_block_bootstrap_ci(yt, yp, block_size=3, n_boot=2000, seed=42)
+    print(f"{label:44s} | RMSE 95% CI: {cis['RMSE_95_CI']} | MAPE 95% CI: {cis['MAPE_95_CI']}%")
 """))
 
     cells.append(md("""
 ### 1. Which Evaluation metrics did you consider for a positive business impact and why?
-We prioritized **RMSE**, **MAE**, **MAPE**, and **Adjusted $R^2$**:
-- **RMSE** penalizes large rupee-value shocks (essential during steep drawdowns).
-- **MAPE** ensures percentage fairness across both INR 350+ blue-chip prices and INR 12 post-crash penny-stock prices.
-- **Adjusted $R^2$** confirms real explanatory gain without feature bloat.
+- **`CV_RMSE` (`TimeSeriesSplit` inside `X_train`):** Ensures model selection is completely free of held-out test-set leakage.
+- **Test `RMSE`, `MAE`, `MAPE`, and `Adjusted R²` (with Moving Block Bootstrap 95% CIs):** `RMSE` guards against severe rupee drawdowns, `MAPE` enforces percentage fairness across ₹360 peaks and ₹12 troughs, and `block_size=3` bootstrap CIs respect monthly residual autocorrelation.
 
-### 2. Which ML model did you choose from the above created models as your final prediction model and why?
-We recommend a **dual-profile production pairing** from the regularized linear family:
-- **Primary Model (`Ridge_Tuned`):** Lowest absolute error (**Test RMSE = INR 15.82**, **$R^2 = 0.9848$**, **Adj $R^2 = 0.9834$**), zero extrapolation ceiling, instantaneous sub-millisecond inference.
-- **Scale-Fair Companion (`Ridge_LogLog_Tuned`):** Virtually identical $R^2$ (**0.9847**) and RMSE (**INR 15.86**), with **lowest MAE (INR 9.59)** and **29% lower MAPE (8.42% vs 11.88%)** across post-crash low prices.
-- For **1-month-ahead pure forecasting** (when current-month High/Low are unknown), **`XGBoost_Baseline` / `XGBoost_Tuned` (Track C)** outperform Rolling `ARIMA(1,1,1)` (`RMSE 39.12`) and naive persistence (**RMSE INR 37.12 / 37.85 vs INR 39.35**).
+### 2. Which ML models did you choose as final champions and why?
+We deploy **separate, task-matched CV-selected champions** for the two distinct business tasks:
+- **Contemporaneous Estimation Champion (Track A — `Ridge_LogLog_Tuned`):** Ranked #1 on strict `TimeSeriesSplit` CV (`CV_RMSE = 5.23`), delivering **Test RMSE = INR 15.86**, **lowest Test MAE = INR 9.59**, **$R^2 = 0.9847$**, and **Test MAPE = 8.42%** (Moving Block Bootstrap 95% CI `[5.54%, 12.11%]`). Companion `Ridge_Tuned` (`CV_RMSE = 5.34`, Test RMSE **INR 15.82**) is retained for raw-scale benchmarking.
+- **Genuine 1-Month-Ahead Forecasting Champion (Track C — `Return_XGBoost_Tuned`):** Ranked #1 on strict `TimeSeriesSplit` CV (`CV_RMSE = 11.90`, beating Naive Persistence `12.04` and Lasso `12.38`) by predicting stationary log-returns, achieving **Test RMSE = INR 41.09, MAE = INR 25.37, $R^2 = 0.8941$, MAPE = 24.14%** on the untouched 2018–2020 crash!
 """))
 
     cells.append(md("### 3. Explain the model which you have used and the feature importance using any model explainability tool?"))
@@ -1312,68 +1325,95 @@ plt.show()
     # 8. FUTURE WORK & DEPLOYMENT SANITY CHECK
     # ------------------------------------------------------------------
     cells.append(md("## ***8. Future Work (Model Persistence & Sanity Check)***"))
-    cells.append(md("### 1. Save the best performing ml model in a pickle file or joblib file format for deployment process."))
+    cells.append(md("### 1. Save CV-selected estimation (Track A) and 1-month-ahead forecasting (Track C) artifacts via joblib."))
     cells.append(code("""
+best_a_name = res_a.iloc[0]["Model"]
+best_c_name = res_c.iloc[0]["Model"]
+
+best_loglog_path = save_model_artifact(
+    models_a[best_a_name],
+    MODEL_DIR / "best_yes_bank_loglog_model.joblib",
+    metadata={
+        "task_type": "contemporaneous_ohlc_estimation",
+        "model_name": best_a_name,
+        "features": fsets["ohlc_base"],
+        "metrics": res_a.iloc[0].to_dict(),
+    },
+)
 best_ridge_path = save_model_artifact(
     models_a["Ridge_Tuned"],
     MODEL_DIR / "best_yes_bank_ohlc_model.joblib",
     metadata={
+        "task_type": "contemporaneous_ohlc_estimation",
         "model_name": "Ridge_Tuned",
         "features": fsets["ohlc_base"],
         "metrics": res_a.loc[res_a["Model"] == "Ridge_Tuned"].iloc[0].to_dict(),
     },
 )
-best_loglog_path = save_model_artifact(
-    models_a["Ridge_LogLog_Tuned"],
-    MODEL_DIR / "best_yes_bank_loglog_model.joblib",
+best_forecast_path = save_model_artifact(
+    models_c[best_c_name],
+    MODEL_DIR / "best_yes_bank_forecast_model.joblib",
     metadata={
-        "model_name": "Ridge_LogLog_Tuned",
-        "features": fsets["ohlc_base"],
-        "metrics": res_a.loc[res_a["Model"] == "Ridge_LogLog_Tuned"].iloc[0].to_dict(),
+        "task_type": "causal_1m_ahead_forecast",
+        "model_name": best_c_name,
+        "features": fsets["causal_lag_forecast"],
+        "metrics": res_c.iloc[0].to_dict(),
     },
 )
-print("Saved Ridge_Tuned       ->", best_ridge_path)
-print("Saved Ridge_LogLog_Tuned->", best_loglog_path)
+print("Saved Track A Champion  ->", best_loglog_path)
+print("Saved Track A Companion ->", best_ridge_path)
+print("Saved Track C Forecaster->", best_forecast_path)
 """))
 
-    cells.append(md("### 2. Again Load the saved model file and try to predict unseen data for a sanity check."))
+    cells.append(md("### 2. Saved-Model Reload Sanity Check on Held-Out Test Examples (Track A & Track C)."))
     cells.append(code("""
-reloaded = load_model_artifact(best_loglog_path)
-sample_unseen = X_te_a.tail(5)
+# Reload both Track A estimation and Track C 1-month-ahead forecasting bundles
+reloaded_est = load_model_artifact(best_loglog_path)
+reloaded_fc = load_model_artifact(best_forecast_path)
+
+# Track A held-out test reload check (last 5 held-out test months)
+sample_heldout = X_te_a.tail(5)
 sample_actual = y_te_a.tail(5)
 sample_dates = d_te_a.tail(5).dt.strftime("%b-%Y")
-sample_preds = reloaded["model"].predict(sample_unseen)
+sample_preds = reloaded_est["model"].predict(sample_heldout)
 
 sanity_df = pd.DataFrame({
     "Month": sample_dates.values,
-    "Open": sample_unseen["Open"].values,
-    "High": sample_unseen["High"].values,
-    "Low": sample_unseen["Low"].values,
+    "Open": sample_heldout["Open"].values,
+    "High": sample_heldout["High"].values,
+    "Low": sample_heldout["Low"].values,
     "Actual_Close": sample_actual.values,
-    "Predicted_Close": np.round(sample_preds, 2),
+    "TrackA_Est_Close": np.round(sample_preds, 2),
     "Abs_Error_INR": np.round(np.abs(sample_actual.values - sample_preds), 2),
 })
 display(sanity_df)
-assert np.all(np.isfinite(sample_preds)), "Sanity check failed: non-finite predictions!"
-print("Deployment sanity check PASSED.")
+assert np.all(np.isfinite(sample_preds)), "Track A sanity check failed!"
+
+# Track C genuine 1-month-ahead forecast reload check (Nov-2020 held-out test & Dec-2020 forward)
+fc_nov20 = forecast_next_month_close(reloaded_fc, df_raw.iloc[:-1])
+fc_dec20 = forecast_next_month_close(reloaded_fc, df_raw)
+print(f"Track C Held-Out Nov-2020 Forecast (using data <= Oct-2020): {fc_nov20} | Actual Close: {df_raw['Close'].iloc[-1]:.2f}")
+print(f"Track C Forward  Dec-2020 Forecast (using data <= Nov-2020): {fc_dec20}")
+assert np.isfinite(fc_nov20["predicted_close"]) and np.isfinite(fc_dec20["predicted_close"])
+print("Track A & Track C saved-model reload sanity checks PASSED.")
 """))
 
     cells.append(md("""
-### ***Congrats! Your model is successfully created and ready for deployment on a live server for a real user interaction !!!***
+### ***Congrats! Both Estimation & Forecasting Pipelines Are Validated and Saved for Deployment !!!***
 """))
 
     cells.append(md("""
 # **Conclusion & Practical Business Recommendations**
 
 ### Key Takeaways
-1. **Intra-Month Estimation Accuracy:** Regularized linear models (`Ridge_Tuned`, **RMSE INR 15.82, $R^2=0.9848$**) and scale-stabilized **`Ridge_LogLog_Tuned`** (**MAE INR 9.59, MAPE 8.42%, $R^2=0.9847$**) decisively outperform Random Forest (`RMSE INR 21.44`) and XGBoost (`RMSE INR 27.47`) on chronological out-of-sample OHLC regression because linear models extrapolate smoothly without tree-boundary clamping.
-2. **Multicollinearity Resolved:** Base OHLC features exhibit severe multicollinearity (`VIF` 34.56–81.93). Transforming into `Mid_Price`, `HL_Range`, `Open_Position`, `Open_Gap`, and `Volatility_3M` cuts every `VIF` below **2.15** while retaining $R^2 = 0.9741$ (`Lasso_Tuned`).
-3. **Why Pure Time-Series Lag Models Struggled in 2018:** On causal 1-month-ahead forecasting without current-month High/Low (`Track C`), `XGBoost_Baseline` (`RMSE INR 37.12`, $R^2 = 0.9136$) beats Rolling `ARIMA(1,1,1)` (**INR 39.12**) and naive persistence (**INR 39.35**), but exogenous corporate-governance shocks (Sep 2018 `-46.6%` drop, Apr 2019 `-38.9%` drop) cannot be foreseen from historical prices alone.
+1. **Strict CV-Selected Contemporaneous Estimation (Track A):** `Ridge_LogLog_Tuned` ranks #1 on `TimeSeriesSplit` CV (`CV_RMSE = 5.23`) and achieves **Test RMSE = INR 15.86, lowest Test MAE = INR 9.59, $R^2 = 0.9847$, and MAPE = 8.42%** (Moving Block Bootstrap 95% CI: `[5.54%, 12.11%]`), decisively beating tree ensembles (`CV_RMSE 36.1–37.5`) because regularized linear models extrapolate smoothly without training-ceiling clamping.
+2. **Multicollinearity Resolved (Track B):** Base OHLC predictors exhibit severe multicollinearity (`VIF` 34.56–81.93). Transforming into `Mid_Price`, `HL_Range`, `Open_Position`, `Open_Gap`, and `Volatility_3M` cuts every `VIF` below **2.15** while CV-selected `Lasso_Tuned` retains $R^2 = 0.9741$.
+3. **Genuine 1-Month-Ahead Causal Forecasting (Track C):** When predicting `Close_t` before month $t$ begins, predicting stationary log-returns resolves tree non-stationarity in expanding CV: **`Return_XGBoost_Tuned`** wins strict `CV_RMSE` (**11.90**, beating Naive Persistence **12.04** and Lasso **12.38**) and delivers **Test RMSE = INR 41.09, MAE = INR 25.37, $R^2 = 0.8941$, MAPE = 24.14%** on the 2018–2020 crash. Exogenous governance shocks (`Sep-18 -46.6%`, `Apr-19 -38.9%`) cannot be foreseen from historical price lags alone.
 
-### Practical Recommendations
-- **Deploy `Ridge_LogLog_Tuned` for Multi-Scale Valuation & Risk Monitoring:** Use Log-Log Ridge whenever stock prices span wide valuation regimes so low-priced recovery phases (INR 10–30) retain tight percentage accuracy (`8.42% MAPE`).
-- **Couple Price Models with Governance & News Sentiment Triggers:** Monitor `HL_Pct_Range` (which surged 4.4x post-Sep 2018) alongside RBI/NPA regulatory filings and news sentiment NLP scores to flag structural breaks early.
-- **Enforce Chronological Retraining & Drift Alerts:** Retrain monthly on rolling windows and trigger automated drift alerts whenever rolling 3-month MAPE exceeds 15% or `HL_Pct_Range` crosses 0.50.
+### Practical Operational Recommendations
+- **Separate Estimation vs. Forecasting Workflows in Production:** Use `best_yes_bank_forecast_model.joblib` (`forecast_next_month_close`) at month start for genuine ahead-of-month price forecasting, and `best_yes_bank_loglog_model.joblib` (`Ridge_LogLog_Tuned`) for intra-month closing fair-value benchmarking once `[Open, High, Low]` bounds form.
+- **Operationalize Volatility Alerts Without Look-Ahead:** At the start of month $t$, monitor **lagged prior-month `Prev_HL_Pct_Range`** and **`Volatility_3M`** (both available strictly from $t-1$ and earlier); during active trading inside month $t$, compute live running **`(High_so_far - Low_so_far) / Low_so_far`** and trigger risk-desk margin/stop-loss reviews whenever it crosses **`0.50`**.
+- **Pair Price Models with Governance & News Sentiment Triggers:** Supplement historical lags with RBI regulatory filing monitors, NPA divergence alerts, and financial news sentiment NLP scores, retraining monthly on expanding chronological windows with drift alerts when rolling 3-month MAPE exceeds `15%`.
 
 ### ***Hurrah! You have successfully completed your Machine Learning Capstone Project !!!***
 """))

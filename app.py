@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
 from typing import Any, Dict, Tuple
 
@@ -95,7 +96,7 @@ def render_history_and_forecast_chart(
 ) -> plt.Figure:
     """Plot recent closing trajectory plus 1-month-ahead Track C vs Naive forecast."""
     tail = history_slice.tail(24).copy()
-    next_date = tail["Date"].iloc[-1] + pd.offsets.MonthBegin(1)
+    next_date = tail["Date"].iloc[-1] + pd.DateOffset(months=1)
 
     fig, ax = plt.subplots(figsize=(10, 4.0))
     ax.plot(tail["Date"], tail["Close"], color="#0b2d5c", lw=2.2, marker="o", ms=4, label="Historical Close")
@@ -167,21 +168,29 @@ def render_track_c_tab(df_raw: pd.DataFrame, forecast_bundle: Dict[str, Any]) ->
         if selected_idx + 1 < len(df_raw):
             actual_next = float(df_raw.loc[selected_idx + 1, "Close"])
     else:
-        uploaded = st.file_uploader("Upload monthly OHLC CSV (columns: Date, Open, High, Low, Close; >= 14 rows)", type=["csv"])
+        st.caption(
+            "Supported CSV schema: columns `Date, Open, High, Low, Close` (>= 13 continuous monthly rows). "
+            "Supported `Date` formats: `Jul-05` (`%b-%y`), `Jul-2005` (`%b-%Y`), `2005-07-01` (`%Y-%m-%d`), "
+            "`2005-07` (`%Y-%m`), or `2005/07/01` (`%Y/%m/%d`). Validated strictly in memory per session."
+        )
+        uploaded = st.file_uploader(
+            "Upload monthly OHLC CSV (in-memory validation; >= 13 rows)",
+            type=["csv"],
+            help="Supports Jul-05 (%b-%y), Jul-2005 (%b-%Y), and standard ISO dates (2005-07-01, 2005-07, 2005/07/01).",
+        )
         if uploaded is not None:
-            tmp_path = ROOT / "outputs" / "_uploaded_preview.csv"
-            tmp_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp_path.write_bytes(uploaded.getvalue())
             try:
-                active_history, _ = load_yesbank_data(tmp_path, strict=True)
-                st.success(f"Validated {len(active_history)} continuous monthly OHLC rows.")
+                active_history, _ = load_yesbank_data(io.BytesIO(uploaded.getvalue()), strict=True)
+                st.success(f"Validated {len(active_history)} continuous monthly OHLC rows in memory.")
             except ValueError as exc:
                 st.error(f"Fail-fast validation rejected CSV: {exc}")
                 return
-            finally:
-                tmp_path.unlink(missing_ok=True)
 
-    forecast_out = forecast_next_month_close(forecast_bundle, active_history)
+    try:
+        forecast_out = forecast_next_month_close(forecast_bundle, active_history)
+    except ValueError as exc:
+        st.error(f"Unable to compute 1-month-ahead forecast: {exc}")
+        return
     naive_pred = forecast_out["last_known_close"]
 
     m1, m2, m3, m4 = st.columns(4)

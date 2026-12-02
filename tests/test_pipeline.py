@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -190,6 +191,45 @@ class TestYesBankPipeline(unittest.TestCase):
         self.assertIn("Naive Persistence (Baseline)", metric_labels)
         self.assertIn("Track C ML Forecast", metric_labels)
         self.assertIn("Ridge_LogLog_Tuned (CV #1)", metric_labels)
+
+    def test_multiformat_dates_and_in_memory_csv_upload(self) -> None:
+        base_csv = pd.read_csv(DATA_PATH)
+        iso_df = base_csv.copy()
+        iso_df["Date"] = self.df_raw["Date"].dt.strftime("%Y-%m-%d")
+
+        ym_df = base_csv.copy()
+        ym_df["Date"] = self.df_raw["Date"].dt.strftime("%Y-%m")
+
+        # 1. Standard ISO YYYY-MM-DD in-memory BytesIO upload
+        iso_bytes = io.BytesIO(iso_df.to_csv(index=False).encode("utf-8"))
+        loaded_iso, audit_iso = load_yesbank_data(iso_bytes, strict=True)
+        self.assertEqual(audit_iso["clean_shape"], (185, 5))
+        self.assertTrue((loaded_iso["Date"] == self.df_raw["Date"]).all())
+
+        # 2. ISO YYYY-MM in-memory StringIO upload
+        ym_str = io.StringIO(ym_df.to_csv(index=False))
+        loaded_ym, audit_ym = load_yesbank_data(ym_str, strict=True)
+        self.assertEqual(audit_ym["clean_shape"], (185, 5))
+        self.assertTrue((loaded_ym["Date"] == self.df_raw["Date"]).all())
+
+        # 3. Supplied Jul-05 (%b-%y) in-memory upload
+        raw_bytes = io.BytesIO(base_csv.to_csv(index=False).encode("utf-8"))
+        loaded_b, audit_b = load_yesbank_data(raw_bytes, strict=True)
+        self.assertEqual(audit_b["clean_shape"], (185, 5))
+
+        # 4. Invalid date strings must still fail fast
+        bad_df = iso_df.iloc[:15].copy()
+        bad_df.loc[3, "Date"] = "not-a-valid-date"
+        bad_buf = io.BytesIO(bad_df.to_csv(index=False).encode("utf-8"))
+        with self.assertRaises(ValueError):
+            load_yesbank_data(bad_buf, strict=True)
+
+        # 5. Two dates in the same month must fail fast via monthly continuity check
+        same_month_df = iso_df.iloc[:15].copy()
+        same_month_df.loc[1, "Date"] = "2005-07-15"
+        same_month_buf = io.BytesIO(same_month_df.to_csv(index=False).encode("utf-8"))
+        with self.assertRaises(ValueError):
+            load_yesbank_data(same_month_buf, strict=True)
 
 
 if __name__ == "__main__":

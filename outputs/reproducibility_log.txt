@@ -5,13 +5,14 @@ test_causal_features_at_and_after_mutation_plus_inference_parity (test_pipeline.
 test_chronological_split_and_cv_sorted_selection (test_pipeline.TestYesBankPipeline.test_chronological_split_and_cv_sorted_selection) ... ok
 test_data_integrity_and_fail_fast_validation (test_pipeline.TestYesBankPipeline.test_data_integrity_and_fail_fast_validation) ... ok
 test_h1_stationary_continuity_and_hac (test_pipeline.TestYesBankPipeline.test_h1_stationary_continuity_and_hac) ... ok
-test_streamlit_predictor_app (test_pipeline.TestYesBankPipeline.test_streamlit_predictor_app) ... 2026-12-02 11:31:56.207 WARNING streamlit.runtime.scriptrunner_utils.script_run_context: Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+test_multiformat_dates_and_in_memory_csv_upload (test_pipeline.TestYesBankPipeline.test_multiformat_dates_and_in_memory_csv_upload) ... ok
+test_streamlit_predictor_app (test_pipeline.TestYesBankPipeline.test_streamlit_predictor_app) ... 2026-12-02 12:16:05.718 WARNING streamlit.runtime.scriptrunner_utils.script_run_context: Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
 ok
 test_track_c_forecast_and_walk_forward_consistency (test_pipeline.TestYesBankPipeline.test_track_c_forecast_and_walk_forward_consistency) ... ok
 test_volatility_definitions_and_vif (test_pipeline.TestYesBankPipeline.test_volatility_definitions_and_vif) ... ok
 
 ----------------------------------------------------------------------
-Ran 7 tests in 12.974s
+Ran 8 tests in 21.572s
 
 OK
 

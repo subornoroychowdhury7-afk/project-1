@@ -1,6 +1,13 @@
 # Yes Bank Stock Closing Price Prediction *(Research Prototype)*
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/subornoroychowdhury7-afk/project-1/blob/main/Yes_Bank_Stock_Closing_Price_Prediction.ipynb)
+[![Streamlit App](https://img.shields.io/badge/Streamlit-Predictor_App-FF4B4B?logo=streamlit&logoColor=white)](https://github.com/subornoroychowdhury7-afk/project-1/blob/main/app.py)
+
+### Project Quick Links
+- **GitHub Repository:** [subornoroychowdhury7-afk/project-1](https://github.com/subornoroychowdhury7-afk/project-1)
+- **Google Colab Notebook:** [Open in Google Colab](https://colab.research.google.com/github/subornoroychowdhury7-afk/project-1/blob/main/Yes_Bank_Stock_Closing_Price_Prediction.ipynb)
+- **Interactive Streamlit Predictor:** [app.py](https://github.com/subornoroychowdhury7-afk/project-1/blob/main/app.py) — run locally (`streamlit run app.py`) or 1-click deploy on [share.streamlit.io](https://share.streamlit.io/) *(live cloud URL can be added here once deployed)*
+- **Executive Insights Deck (12 Slides):** [Yes_Bank_Stock_Price_Prediction_Insights.pptx](https://github.com/subornoroychowdhury7-afk/project-1/blob/main/Yes_Bank_Stock_Price_Prediction_Insights.pptx)
 
 End-to-end, leakage-free **Machine Learning Regression & Walk-Forward Forecasting** research prototype analyzing **185 continuous monthly NSE OHLC observations (`Jul-2005` to `Nov-2020`)** of Yes Bank Limited (`data_YesBank_StockPrices.csv`), evaluating estimation and forecasting behavior across Yes Bank's rapid rise (**INR 404.00** peak high in Aug 2018; **INR 367.90** peak close in Jul 2018) and post-September 2018 Rana Kapoor governance collapse (**INR 11.95** close in Jul 2020).
 
@@ -94,13 +101,13 @@ project-1/
 │   ├── figures/                                  # 30 UBM, Naive-baseline hero, model & SHAP charts
 │   └── reproducibility_log.txt                   # Full verified unittest + run_experiments.py output transcript
 ├── src/
-│   ├── data_loader.py                            # Fail-fast strict validation (nulls, duplicates, OHLC, gaps)
+│   ├── data_loader.py                            # Fail-fast validation (Jul-05 & ISO dates, in-memory stream support, OHLC, gaps)
 │   ├── features.py                               # Causal lags, Return_Volatility_3M, Close_Level_Std_3M, VIF
 │   ├── modeling.py                               # CV_RMSE selection, LogReturnTargetRegressor, stationary H1, WF
 │   └── visualization.py                          # Candlesticks, MAs, actual-vs-predicted & Naive hero plots
 ├── tests/
-│   └── test_pipeline.py                          # 7 unit tests (loader, causality parity, VIF, H1, WF, Streamlit AppTest)
-├── app.py                                        # Interactive Streamlit predictor web app (Track C vs Naive + Track A)
+│   └── test_pipeline.py                          # 8 unit tests (multi-format CSV, parity, VIF, H1, WF, Streamlit AppTest)
+├── app.py                                        # Interactive Streamlit predictor web app (in-memory CSV upload, Track C & Track A)
 ├── Yes_Bank_Stock_Closing_Price_Prediction.ipynb # Executed Colab-ready notebook (0 errors)
 ├── Yes_Bank_Stock_Price_Prediction_Insights.pptx # 12-slide deck leading with Naive-baseline vs ML verdict
 ├── run_experiments.py                            # Aligned CLI experiment & verification runner
@@ -118,7 +125,7 @@ project-1/
 python -m venv .venv
 .\.venv\Scripts\pip.exe install -r requirements.txt
 
-# 2. Run all 7 unit tests (data audit, causality parity, VIF, H1 stationary, walk-forward, Streamlit AppTest)
+# 2. Run all 8 unit tests (multi-format loader, causality parity, VIF, H1, walk-forward, Streamlit AppTest)
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 
 # 3. Run full aligned CLI experiment suite

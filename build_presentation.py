@@ -125,7 +125,7 @@ def build_deck(fig_dir: Path, out_path: Path) -> None:
 
     p3 = tf.add_paragraph()
     p3.space_before = Pt(34)
-    p3.text = "Research Prototype (Jul 2005 – Nov 2020)  |  Streamlit Predictor (app.py)  |  Pinned Deps  |  7/7 Unit Tests"
+    p3.text = "Research Prototype (Jul 2005 – Nov 2020)  |  Streamlit Predictor (app.py)  |  Pinned Deps  |  8/8 Unit Tests"
     p3.font.size = Pt(13.5)
     p3.font.color.rgb = RGBColor(220, 232, 245)
 
@@ -160,7 +160,7 @@ def build_deck(fig_dir: Path, out_path: Path) -> None:
     add_kpi_card(s4, 0.55, 1.3, 2.9, 1.3, "185 Months", "Jul 2005 – Nov 2020\nNSE Monthly OHLC Data")
     add_kpi_card(s4, 3.65, 1.3, 2.9, 1.3, "INR 404.00", "Peak High: Aug 2018\n(Peak Close: 367.90, Jul 2018)")
     add_kpi_card(s4, 6.75, 1.3, 2.9, 1.3, "-96.75%", "Peak-to-Trough Collapse\n(Close INR 11.95, Jul 2020)", RED)
-    add_kpi_card(s4, 9.85, 1.3, 2.9, 1.3, "app.py + 7/7", "Interactive Streamlit UI\nPinned xgboost & streamlit")
+    add_kpi_card(s4, 9.85, 1.3, 2.9, 1.3, "app.py + 8/8", "Interactive Streamlit UI\nPinned xgboost & streamlit")
     add_bullets(s4, 0.6, 2.88, 12.1, 4.0, [
         ("Interactive Streamlit Predictor (app.py)", "Wraps saved Track C (1-month causal forecast vs. Naive Persistence + custom CSV upload) and Track A (intra-month fair-value estimator) bundles into a tested web app (`streamlit run app.py`)."),
         ("Pinned Reproducible Environment", "Clean UTF-8 requirements.txt explicitly pins xgboost==3.4.1, streamlit==1.68.0, shap==0.54.1, scikit-learn==1.9.1, statsmodels==0.15.0, and python-pptx==1.0.2 so tests run anywhere."),
@@ -259,7 +259,7 @@ def build_deck(fig_dir: Path, out_path: Path) -> None:
         ("1. Separate Estimation from Forecasting & Keep Naive/ARIMA Baselines", "Use Track A solely for post-close/intra-month fair-value diagnostics; benchmark any Track C ML forecaster strictly against Naive Persistence & ARIMA."),
         ("2. Operationalize Volatility Signals With Calibration (Unvalidated Heuristic Starting Points)", "Track lagged Prev_HL_Pct_Range & Return_Volatility_3M at month start and running (High_so_far - Low_so_far)/Low_so_far mid-month. Illustrative thresholds (0.50 range ratio, 15% 3M MAPE drift) require backtesting & risk calibration—not proven optimal rules."),
         ("3. Pair Historical Prices with Exogenous Governance & News Signals", "Pure historical prices cannot foresee sudden corporate shocks (Sep-18 -46.6%); integrate RBI regulatory filings and news NLP sentiment."),
-        ("4. Interactive Predictor & Verified Reproducibility", "Delivered as a tested Streamlit web app (app.py) with pinned requirements (xgboost==3.4.1, streamlit==1.68.0), 7/7 unit tests, and full execution log (outputs/reproducibility_log.txt)."),
+        ("4. Interactive Predictor & Verified Reproducibility", "Delivered as a tested Streamlit web app (app.py) with pinned requirements (xgboost==3.4.1, streamlit==1.68.0), 8/8 unit tests, and full execution log (outputs/reproducibility_log.txt)."),
     ], font_size=13.5)
     add_footer(s12, 12)
 

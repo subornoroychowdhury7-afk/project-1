@@ -82,6 +82,8 @@ Chronological 80/20 split (`Train: Jul-2005 – Oct-2017 [148 rows]` | `Test: No
 
 ```text
 project-1/
+├── .streamlit/
+│   └── config.toml                               # Clean corporate Streamlit theme configuration
 ├── data/
 │   └── data_YesBank_StockPrices.csv              # 185 monthly OHLC records (Jul-05 to Nov-20)
 ├── models/
@@ -89,35 +91,41 @@ project-1/
 │   ├── best_yes_bank_ohlc_model.joblib           # Track A raw-scale Ridge companion
 │   └── best_yes_bank_forecast_model.joblib       # Track C CV-selected forecaster + feature list
 ├── outputs/
-│   ├── figures/                                  # 29 publication-ready UBM, model & SHAP charts
+│   ├── figures/                                  # 30 UBM, Naive-baseline hero, model & SHAP charts
 │   └── reproducibility_log.txt                   # Full verified unittest + run_experiments.py output transcript
 ├── src/
 │   ├── data_loader.py                            # Fail-fast strict validation (nulls, duplicates, OHLC, gaps)
 │   ├── features.py                               # Causal lags, Return_Volatility_3M, Close_Level_Std_3M, VIF
-│   ├── modeling.py                               # CV_RMSE selection, LogReturnTargetRegressor, walk-forward, bootstrap
-│   └── visualization.py                          # Candlesticks, moving averages, actual-vs-predicted plots
+│   ├── modeling.py                               # CV_RMSE selection, LogReturnTargetRegressor, stationary H1, WF
+│   └── visualization.py                          # Candlesticks, MAs, actual-vs-predicted & Naive hero plots
 ├── tests/
-│   └── test_pipeline.py                          # 6 unit tests (fail-fast loader, causality parity, VIF, stationary H1, WF)
+│   └── test_pipeline.py                          # 7 unit tests (loader, causality parity, VIF, H1, WF, Streamlit AppTest)
+├── app.py                                        # Interactive Streamlit predictor web app (Track C vs Naive + Track A)
 ├── Yes_Bank_Stock_Closing_Price_Prediction.ipynb # Executed Colab-ready notebook (0 errors)
-├── Yes_Bank_Stock_Price_Prediction_Insights.pptx # 11-slide executive presentation deck
+├── Yes_Bank_Stock_Price_Prediction_Insights.pptx # 12-slide deck leading with Naive-baseline vs ML verdict
 ├── run_experiments.py                            # Aligned CLI experiment & verification runner
 ├── build_notebook.py                             # Reproducible notebook generator
 ├── build_presentation.py                         # Reproducible PPTX generator
-└── requirements.txt                              # Clean UTF-8 cross-platform dependencies
+└── requirements.txt                              # Clean UTF-8 pinned dependencies (incl. xgboost==3.4.1, streamlit==1.68.0)
 ```
 
 ---
 
-## Quickstart
+## Quickstart & Streamlit Web Predictor
 
 ```powershell
-# 1. Create virtual environment & install cross-platform UTF-8 dependencies
+# 1. Create virtual environment & install pinned cross-platform UTF-8 dependencies
 python -m venv .venv
 .\.venv\Scripts\pip.exe install -r requirements.txt
 
-# 2. Run strengthened unit tests (fail-fast validation, causality parity, volatility, CV, walk-forward)
+# 2. Run all 7 unit tests (data audit, causality parity, VIF, H1 stationary, walk-forward, Streamlit AppTest)
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 
 # 3. Run full aligned CLI experiment suite
 .\.venv\Scripts\python.exe run_experiments.py
+
+# 4. Launch the interactive Streamlit predictor web app locally
+.\.venv\Scripts\streamlit.exe run app.py
 ```
+
+> **One-Click Cloud Deployment (Streamlit Community Cloud):** Select repository `subornoroychowdhury7-afk/project-1`, branch `main`, and main file path `app.py` at [share.streamlit.io](https://share.streamlit.io/) — all dependencies (including `xgboost==3.4.1`, `shap==0.54.1`, and `streamlit==1.68.0`) are pinned in `requirements.txt`.

@@ -31,6 +31,7 @@ from src.modeling import (
     save_model_artifact,
     walk_forward_track_c_evaluation,
 )
+from src.visualization import plot_naive_baseline_hero, set_plot_style
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
 warnings.filterwarnings("ignore")
@@ -130,9 +131,16 @@ def main() -> None:
             ]
         )
     )
+    wf_df, _, _ = walk_forward_track_c_evaluation(df, fsets["causal_lag_forecast"], train_ratio=0.80)
     naive_m = compute_regression_metrics(y_te_c, X_te_c["Prev_Close"], 1)
 
-    wf_df, _, _ = walk_forward_track_c_evaluation(df, fsets["causal_lag_forecast"], train_ratio=0.80)
+    set_plot_style()
+    plot_naive_baseline_hero(
+        res_c,
+        wf_df,
+        naive_m,
+        save_path=root / "outputs" / "figures" / "25_naive_baseline_vs_ml_hero.png",
+    )
 
     print(f"Naive Persistence (Close_{{t-1}} -> Close_t): CV_RMSE={naive_cv_rmse:.4f} | Test={naive_m}")
     print(res_c.to_string(index=False))

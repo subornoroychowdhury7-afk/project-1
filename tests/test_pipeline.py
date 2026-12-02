@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import Ridge
+from streamlit.testing.v1 import AppTest
 
 from src.data_loader import load_yesbank_data
 from src.features import compute_vif, engineer_features, get_feature_sets
@@ -179,6 +180,16 @@ class TestYesBankPipeline(unittest.TestCase):
         self.assertGreater(h1["block_boot_return_r_95_ci"][0], 0.98)
         self.assertAlmostEqual(h1["hac_return_slope"], 1.0, delta=0.05)
         self.assertLess(h1["block_perm_return_pvalue"], 0.01)
+
+    def test_streamlit_predictor_app(self) -> None:
+        app_path = Path(__file__).resolve().parent.parent / "app.py"
+        at = AppTest.from_file(str(app_path), default_timeout=30)
+        at.run()
+        self.assertFalse(at.exception)
+        metric_labels = [m.label for m in at.metric]
+        self.assertIn("Naive Persistence (Baseline)", metric_labels)
+        self.assertIn("Track C ML Forecast", metric_labels)
+        self.assertIn("Ridge_LogLog_Tuned (CV #1)", metric_labels)
 
 
 if __name__ == "__main__":

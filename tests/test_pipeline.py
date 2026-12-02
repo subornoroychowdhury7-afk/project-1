@@ -187,10 +187,11 @@ class TestYesBankPipeline(unittest.TestCase):
         at = AppTest.from_file(str(app_path), default_timeout=30)
         at.run()
         self.assertFalse(at.exception)
-        metric_labels = [m.label for m in at.metric]
-        self.assertIn("Naive Persistence (Baseline)", metric_labels)
-        self.assertIn("Track C ML Forecast", metric_labels)
-        self.assertIn("Ridge_LogLog_Tuned (CV #1)", metric_labels)
+        metric_values = {m.label: m.value for m in at.metric}
+        self.assertIn("Naive Persistence (Baseline)", metric_values)
+        self.assertIn("Track C ML Forecast", metric_values)
+        self.assertIn("Ridge_LogLog_Tuned (CV #1)", metric_values)
+        self.assertEqual(metric_values["Horizon Status"], "Out-of-Sample")
 
     def test_multiformat_dates_and_in_memory_csv_upload(self) -> None:
         base_csv = pd.read_csv(DATA_PATH)

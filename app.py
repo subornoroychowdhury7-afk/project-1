@@ -14,6 +14,7 @@ import streamlit as st
 from src.data_loader import load_yesbank_data
 from src.features import engineer_features, get_feature_sets
 from src.modeling import (
+    build_next_month_feature_row,
     chronological_split,
     compute_regression_metrics,
     forecast_next_month_close,
@@ -201,15 +202,24 @@ def render_track_c_tab(df_raw: pd.DataFrame, forecast_bundle: Dict[str, Any]) ->
         ml_err = forecast_out["predicted_close"] - actual_next
         m4.metric("Actual Realized Close", f"INR {actual_next:.2f}", f"ML Err: {ml_err:+.2f}")
     else:
-        m4.metric("Horizon Status", "Forward Out-of-Sample", "Beyond Nov-2020 dataset", delta_color="off")
+        m4.metric("Horizon Status", "Out-of-Sample", "Beyond Nov-2020 dataset", delta_color="off")
 
     fig = render_history_and_forecast_chart(active_history, forecast_out, actual_next=actual_next)
     st.pyplot(fig, width="stretch")
     plt.close(fig)
 
-    with st.expander("Inspect Causal Feature Vector Generated Shared Pipeline"):
+    with st.expander("Inspect Causal Feature Vector (Shared Pipeline)"):
+        x_next, next_dt = build_next_month_feature_row(active_history)
+        x_next_display = x_next[forecast_out["features_used"]].copy()
+        x_next_display.insert(0, "Target_Month", next_dt.strftime("%Y-%m-%d"))
+        st.caption(f"Exact 1-month-ahead inference feature row built for **{forecast_out['forecast_month']}**:")
+        st.dataframe(x_next_display, width="stretch", hide_index=True)
+
         df_feat = engineer_features(active_history)
-        st.dataframe(df_feat[["Date", *forecast_out["features_used"]]].tail(5), width="stretch")
+        hist_display = df_feat[["Date", *forecast_out["features_used"]]].tail(4).copy()
+        hist_display["Date"] = hist_display["Date"].dt.strftime("%Y-%m-%d")
+        st.caption("Trailing historical rows (all causal features lagged >= 1 month):")
+        st.dataframe(hist_display, width="stretch", hide_index=True)
 
 
 def render_track_a_tab(

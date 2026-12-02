@@ -56,8 +56,9 @@ Following the project architecture, the workflow progresses through six discipli
 """))
 
     cells.append(md("""
-# **GitHub Link -**
-https://github.com/subornoroychowdhury7-afk/project-1
+# **GitHub & Live App Links -**
+- **GitHub Repository:** https://github.com/subornoroychowdhury7-afk/project-1
+- **Live Streamlit Predictor App:** https://yes-bank.streamlit.app/
 """))
 
     cells.append(md("""
@@ -1495,7 +1496,7 @@ print("Track A & Track C saved-model reload sanity checks PASSED.")
 """))
 
     cells.append(md("""
-### ***Both Estimation & Forecasting Pipelines Are Validated, Saved for Reproducible Inference, and Wrapped in `app.py` (`streamlit run app.py`).***
+### ***Both Estimation & Forecasting Pipelines Are Validated, Saved for Reproducible Inference, and Live in [app.py](https://yes-bank.streamlit.app/) (`streamlit run app.py`).***
 """))
 
     cells.append(md("""

@@ -6,13 +6,13 @@ test_chronological_split_and_cv_sorted_selection (test_pipeline.TestYesBankPipel
 test_data_integrity_and_fail_fast_validation (test_pipeline.TestYesBankPipeline.test_data_integrity_and_fail_fast_validation) ... ok
 test_h1_stationary_continuity_and_hac (test_pipeline.TestYesBankPipeline.test_h1_stationary_continuity_and_hac) ... ok
 test_multiformat_dates_and_in_memory_csv_upload (test_pipeline.TestYesBankPipeline.test_multiformat_dates_and_in_memory_csv_upload) ... ok
-test_streamlit_predictor_app (test_pipeline.TestYesBankPipeline.test_streamlit_predictor_app) ... 2026-12-02 12:16:05.718 WARNING streamlit.runtime.scriptrunner_utils.script_run_context: Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+test_streamlit_predictor_app (test_pipeline.TestYesBankPipeline.test_streamlit_predictor_app) ... 2026-12-02 18:17:07.519 WARNING streamlit.runtime.scriptrunner_utils.script_run_context: Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
 ok
 test_track_c_forecast_and_walk_forward_consistency (test_pipeline.TestYesBankPipeline.test_track_c_forecast_and_walk_forward_consistency) ... ok
 test_volatility_definitions_and_vif (test_pipeline.TestYesBankPipeline.test_volatility_definitions_and_vif) ... ok
 
 ----------------------------------------------------------------------
-Ran 8 tests in 21.572s
+Ran 8 tests in 25.150s
 
 OK
 

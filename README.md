@@ -1,12 +1,12 @@
 # Yes Bank Stock Closing Price Prediction *(Research Prototype)*
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/subornoroychowdhury7-afk/project-1/blob/main/Yes_Bank_Stock_Closing_Price_Prediction.ipynb)
-[![Streamlit App](https://img.shields.io/badge/Streamlit-Predictor_App-FF4B4B?logo=streamlit&logoColor=white)](https://github.com/subornoroychowdhury7-afk/project-1/blob/main/app.py)
+[![Live Streamlit App](https://img.shields.io/badge/Streamlit-Live_App-FF4B4B?logo=streamlit&logoColor=white)](https://yes-bank.streamlit.app/)
 
 ### Project Quick Links
+- **Live Streamlit Application:** [yes-bank.streamlit.app](https://yes-bank.streamlit.app/)
 - **GitHub Repository:** [subornoroychowdhury7-afk/project-1](https://github.com/subornoroychowdhury7-afk/project-1)
 - **Google Colab Notebook:** [Open in Google Colab](https://colab.research.google.com/github/subornoroychowdhury7-afk/project-1/blob/main/Yes_Bank_Stock_Closing_Price_Prediction.ipynb)
-- **Interactive Streamlit Predictor:** [app.py](https://github.com/subornoroychowdhury7-afk/project-1/blob/main/app.py) — run locally (`streamlit run app.py`) or 1-click deploy on [share.streamlit.io](https://share.streamlit.io/) *(live cloud URL can be added here once deployed)*
 - **Executive Insights Deck (12 Slides):** [Yes_Bank_Stock_Price_Prediction_Insights.pptx](https://github.com/subornoroychowdhury7-afk/project-1/blob/main/Yes_Bank_Stock_Price_Prediction_Insights.pptx)
 
 End-to-end, leakage-free **Machine Learning Regression & Walk-Forward Forecasting** research prototype analyzing **185 continuous monthly NSE OHLC observations (`Jul-2005` to `Nov-2020`)** of Yes Bank Limited (`data_YesBank_StockPrices.csv`), evaluating estimation and forecasting behavior across Yes Bank's rapid rise (**INR 404.00** peak high in Aug 2018; **INR 367.90** peak close in Jul 2018) and post-September 2018 Rana Kapoor governance collapse (**INR 11.95** close in Jul 2020).
@@ -135,4 +135,4 @@ python -m venv .venv
 .\.venv\Scripts\streamlit.exe run app.py
 ```
 
-> **One-Click Cloud Deployment (Streamlit Community Cloud):** Select repository `subornoroychowdhury7-afk/project-1`, branch `main`, and main file path `app.py` at [share.streamlit.io](https://share.streamlit.io/) — all dependencies (including `xgboost==3.4.1`, `shap==0.54.1`, and `streamlit==1.68.0`) are pinned in `requirements.txt`.
+> **Live Cloud Deployment:** Hosted interactively on Streamlit Community Cloud at [yes-bank.streamlit.app](https://yes-bank.streamlit.app/) (built from `subornoroychowdhury7-afk/project-1`, branch `main`, `app.py` with pinned dependencies in `requirements.txt`).
